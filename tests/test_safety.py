@@ -353,7 +353,7 @@ def env_setup(tmp_path, monkeypatch):
             "mockprov": {"base_url": "http://127.0.0.1:9", "key": "MOCK_KEY"},
         },
         "workers": {
-            "codex": {"kind": "codex", "family": "openai", "profile": "operator", "status": "verified"},
+            "codex": {"kind": "codex", "family": "openai", "status": "verified"},
             "claude-headless": {"kind": "cli", "cmd": ["claude", "-p"], "family": "anthropic", "status": "approved"},
             "mock-chat": {"kind": "chat", "provider": "mockprov", "model": "mock-1", "family": "alibaba", "status": "approved"},
         },

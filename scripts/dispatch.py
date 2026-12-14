@@ -19,7 +19,7 @@
   --json            要求返回 JSON（文本模型用 response_format；Codex 配 --schema）
   --schema FILE     Codex 的 --output-schema
   --search          Codex 联网（路由里写了 search: true 时自动加）
-  --effort LEVEL     Codex 思考强度 low/medium/high（默认按路由表，路由没写就按 Codex 配置）
+  --effort LEVEL     Codex 思考强度 low/medium/high（默认按路由表，路由没写就是 operator 的 high）
   --cd DIR          CLI 的工作目录（默认是 .tongchou 所在的项目根）
   --ws DIR          项目根或 .tongchou 目录（默认当前目录）
   --task ID         任务编号，记进账本，方便对照 plan.md
@@ -175,14 +175,10 @@ def run_codex(a, text: str, out: Path, opts: dict, cd: Path, worker: dict,
     cmd = ["codex"]
     if a.search or opts.get("search"):
         cmd.append("--search")
-    # 模型和权限只由 Codex profile 决定（routing.yaml 的 workers.codex.profile），这里不加 -s / --full-auto / -m
-    cmd += ["exec", "--skip-git-repo-check"]
-    profile = a.profile or worker.get("profile")
-    if profile:
-        cmd += ["-p", profile]
-    cmd += ["--json", "-o", str(out), "-C", str(cd)]
+    # 全局规则：只用 operator profile，不加 -s / --full-auto / -m
+    cmd += ["exec", "--skip-git-repo-check", "-p", a.profile, "--json", "-o", str(out), "-C", str(cd)]
     effort = a.effort or opts.get("effort")
-    if effort:  # 只改思考强度，模型和权限仍按 profile
+    if effort:  # 只改思考强度，模型和权限仍按 operator profile（用户 2026-11-23 同意调研用 medium）
         cmd += ["-c", f'model_reasoning_effort="{effort}"']
     if a.schema:
         cmd += ["--output-schema", a.schema]
@@ -226,10 +222,7 @@ def with_prefix(text: str, prefix: str | None) -> str:
     """路由里写了 prefix（例如 review 路由带 clean-qa 方法论）时，放在任务书前面。front matter 去掉。"""
     if not prefix:
         return text
-    path = Path(prefix).expanduser()
-    if not path.is_absolute():  # 相对路径按 skill 目录算，例如 routing.yaml 里写 clean-qa.md
-        path = common.SKILL_ROOT / path
-    body = path.read_text(encoding="utf-8")
+    body = Path(prefix).expanduser().read_text(encoding="utf-8")
     if body.startswith("---"):
         body = body.split("---", 2)[2].lstrip()
     return body.rstrip() + "\n\n---\n\n" + text
@@ -274,8 +267,8 @@ def dispatch_parser() -> argparse.ArgumentParser:
     ap.add_argument("--schema")
     ap.add_argument("--search", action="store_true")
     ap.add_argument("--cd")
-    ap.add_argument("--profile", help="Codex profile（~/.codex/<name>.config.toml），默认用 routing.yaml 里 codex 执行者的 profile")
-    ap.add_argument("--effort", choices=["low", "medium", "high"], help="Codex 思考强度，默认按路由表或 Codex profile")
+    ap.add_argument("--profile", default="operator", help="Codex profile（~/.codex/<name>.config.toml），默认 operator；用户 2026-11-24 同意白模试 astra")
+    ap.add_argument("--effort", choices=["low", "medium", "high"], help="Codex 思考强度，默认按路由表或 operator profile")
     ap.add_argument("--ws")
     ap.add_argument("--task", default="")
     ap.add_argument("--temperature", type=float, default=0.3)

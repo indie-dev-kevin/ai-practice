@@ -89,19 +89,15 @@ def main() -> int:
     bad = 0
 
     codex = shutil.which("codex")
+    prof = Path.home() / ".codex" / "operator.config.toml"
     if codex:
         ver = subprocess.run(["codex", "--version"], capture_output=True, text=True).stdout.strip()
         print(f"✅ codex {ver}")
     else:
         print("❌ 找不到 codex 命令")
         bad += 1
-    profile = (routing["workers"].get("codex") or {}).get("profile")
-    if profile:
-        prof = Path.home() / ".codex" / f"{profile}.config.toml"
-        print(("✅" if prof.exists() else "❌") + f" Codex profile {prof}")
-        bad += not prof.exists()
-    else:
-        print("⚠️  routing.yaml 没给 codex 写 profile，Codex 按 ~/.codex/config.toml 跑")
+    print(("✅" if prof.exists() else "❌") + f" operator profile {prof}")
+    bad += not prof.exists()
 
     claude = shutil.which("claude")
     if claude:

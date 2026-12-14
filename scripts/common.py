@@ -1,6 +1,6 @@
 """统筹 skill 的公共部分：读路由表、管理执行者池和点名、读密钥、找工作目录、记账本。
 
-密钥：先看环境变量，再看 ~/.config/tongchou/keys.env（KEY=VALUE 一行一个，chmod 600）。
+密钥：先看环境变量，再看 ~/.config/workflows/keys.env（KEY=VALUE 一行一个，chmod 600）。
 执行者池：先看 TONGCHOU_POOL，再看 ~/.config/tongchou/pool（不存在则默认 codex；可用 TONGCHOU_POOL_FILE 换路径）。
 可用 TONGCHOU_KEYS_FILE 换密钥文件、TONGCHOU_ROUTING 换路由表。任何脚本都不打印密钥值。
 """
@@ -20,7 +20,7 @@ import yaml
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 SHIMS_DIR = SKILL_ROOT / "shims"
 ROUTING_FILE = SKILL_ROOT / "routing.yaml"
-KEYS_FILE = Path(os.environ.get("TONGCHOU_KEYS_FILE", Path.home() / ".config" / "tongchou" / "keys.env"))
+KEYS_FILE = Path(os.environ.get("TONGCHOU_KEYS_FILE", Path.home() / ".config" / "workflows" / "keys.env"))
 DEFAULT_POOL = "codex"
 DEFAULT_POOL_FILE = Path.home() / ".config" / "tongchou" / "pool"
 WS_DIRNAME = ".tongchou"

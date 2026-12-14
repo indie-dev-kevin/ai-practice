@@ -28,11 +28,7 @@ if args == ["models"]:
 
 if name == "codex":
     start = args.index("exec")
-    profile = os.environ.get("FAKE_CODEX_PROFILE", "operator")
-    if profile:
-        assert args[start:start + 4] == ["exec", "--skip-git-repo-check", "-p", profile]
-    else:
-        assert args[start:start + 2] == ["exec", "--skip-git-repo-check"] and "-p" not in args[:-1]
+    assert args[start:start + 4] == ["exec", "--skip-git-repo-check", "-p", "operator"]
     assert not {"-s", "--full-auto", "-m"}.intersection(args[:-1])
     output = Path(args[args.index("-o") + 1])
     prompt = args[-1]
@@ -143,7 +139,7 @@ def workspace(tmp_path, monkeypatch):
     routing = {
         "providers": {},
         "workers": {
-            "codex": {"kind": "codex", "family": "openai", "profile": "operator", "status": "verified"},
+            "codex": {"kind": "codex", "family": "openai", "status": "verified"},
             "claude-headless": {
                 "kind": "cli", "cmd": ["claude", "-p"], "family": "anthropic",
                 "model": "claude-sonnet-5-5", "status": "approved",
@@ -647,31 +643,6 @@ def test_review_of_uses_latest_successful_non_review_attempt(workspace):
     assert task_body(calls(root)[0]["prompt"]) == (
         "Independent review instructions\n\n---\n\n只读任务：请勿修改项目文件。\n\ncheck it"
     )
-
-
-def test_codex_profile_comes_from_routing_and_can_be_omitted(workspace, monkeypatch):
-    root, routing = workspace
-    assert run(root, "code", "--text", "a", "--task", "P1").returncode == 0
-    del routing["workers"]["codex"]["profile"]
-    write_yaml(root / "routing.yaml", routing)
-    monkeypatch.setenv("FAKE_CODEX_PROFILE", "")
-    result = run(root, "code", "--text", "b", "--task", "P2")
-    assert result.returncode == 0, result.stderr
-    monkeypatch.setenv("FAKE_CODEX_PROFILE", "other")
-    result = run(root, "code", "--text", "c", "--task", "P3", "--profile", "other")
-    assert result.returncode == 0, result.stderr
-    assert [call["name"] for call in calls(root)] == ["codex", "codex", "codex"]
-
-
-def test_relative_review_prefix_is_read_from_skill_dir(workspace):
-    root, routing = workspace
-    routing["routes"]["review"]["prefix"] = "clean-qa.md"
-    write_yaml(root / "routing.yaml", routing)
-    result = run(root, "review", "--text", "check it", "--author", "codex")
-    assert result.returncode == 0, result.stderr
-    body = task_body(calls(root)[0]["prompt"])
-    assert body.startswith("你是独立对抗验收者") and body.endswith("check it")
-    assert "name: clean-qa" not in body
 
 
 def test_review_explicit_author_and_missing_author(workspace):
