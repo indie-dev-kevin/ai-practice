@@ -1,0 +1,3 @@
+#!/bin/sh
+# Scan for personal info and secrets before each commit. Enable: git config core.hooksPath .githooks
+exec python3 "$(git rev-parse --show-toplevel)/.github/scripts/check-private.py"
