@@ -27,5 +27,6 @@ jobs:
           ./gitleaks detect --source . --redact -v
       - name: Install dependencies
         run: python3 -m pip install pyyaml requests pytest
-      - name: Tests
+      - name: tongchou tests
+        working-directory: tongchou
         run: python3 -m pytest -q -p no:cacheprovider tests
