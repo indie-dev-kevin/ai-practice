@@ -6,7 +6,7 @@
 
 指南《AI 最佳使用实践》背后的工具：用哪个 AI、怎么用、花多少钱，随我自己的用法一起更新。第一个是 **`tongchou`**，我每天在用的统筹 Skill：Claude 负责目标、计划和复核，活交给别的模型干。放在这里给你参考和学习，挑适合你自己配置的部分拿走。
 
-**[看指南 →](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-cta-guide-zh)** · **[tongchou](#tongchou让-claude-统筹别让它一个人干完)** · **[用起来是什么样](#用起来是什么样)** · **[怎么用这个仓库](#怎么用这个仓库)** · **[免费版和 Pro](#免费版和-pro)**
+**[看指南 →](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-cta-guide-zh)** · **[tongchou](#tongchou让-claude-统筹别让它一个人干完)** · **[用起来是什么样](#用起来是什么样)** · **[怎么用这个仓库](#怎么用这个仓库)** · **[免费版和 Pro](#免费版和-pro)** · **[更新记录](CHANGELOG.zh-CN.md)**
 
 <p align="center">
   <a href="https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-image-zh"><img src="./assets/readme/hero.zh.webp" width="100%" alt="tongchou 怎么派活：Claude 统筹（目标、计划、复核、汇报），把任务交给 dispatch.py；代码派给 Codex，Pro 版里调研派给 Gemini、文案派给无头 Claude、批量的活派给便宜模型。每次派活先存快照，删除进 14 天回收站，全部记账。一个模型写的代码由另一家的模型复核。"></a>
@@ -79,7 +79,7 @@ Claude 全程在场：写任务书、看执行者的报告、自己跑测试，�
 
 ## 这个仓库是怎么来的
 
-这个仓库是生成的，不手工修改。每次发版时，私有 Pro 仓库里的脚本从 Pro 版生成免费版，出现像个人信息、密钥的内容，发版直接失败。每次发版都打上版本标签。欢迎在这里提 Issue 和 PR，修改在上游做，随下一次发版同步过来。
+这个仓库是生成的，不手工修改。每次发版时，私有 Pro 仓库里的脚本从 Pro 版生成免费版，出现像个人信息、密钥的内容，发版直接失败。每次发版都打上版本标签，按 Skill 写进 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)，并发布成 [GitHub Release](https://github.com/indie-dev-kevin/ai-practice/releases)；在仓库右上角 Watch 里勾上 Releases 就能收到通知。每个 Skill 文件夹里有自己的说明和最近更新。欢迎在这里提 Issue 和 PR，修改在上游做，随下一次发版同步过来。
 
 ## 相关
 

@@ -6,7 +6,7 @@
 
 The tools behind my guide *AI best practices*: which AI to use, how to use it and what it costs, updated as my own setup changes. First up is **`tongchou`**, the orchestrator skill I run every day: Claude owns the goal, the plan and the review, and other models do the work. Shared for you to read and learn from; take the parts that fit your own setup.
 
-**[Read the guide →](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-cta-guide)** · **[tongchou](#tongchou-let-claude-lead-not-do-all-the-work)** · **[Example prompts](#what-it-looks-like-in-use)** · **[How to use this repo](#how-to-use-this-repo)** · **[Free and Pro](#free-and-pro)**
+**[Read the guide →](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-cta-guide)** · **[tongchou](#tongchou-let-claude-lead-not-do-all-the-work)** · **[Example prompts](#what-it-looks-like-in-use)** · **[How to use this repo](#how-to-use-this-repo)** · **[Free and Pro](#free-and-pro)** · **[Changelog](CHANGELOG.md)**
 
 <p align="center">
   <a href="https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-image"><img src="./assets/readme/hero.en.webp" width="100%" alt="How tongchou works: Claude leads (goal, plan, review, report) and hands tasks to dispatch.py, which sends code to Codex and, in Pro, research to Gemini, copy to headless Claude and bulk jobs to a cheap model. Every dispatch takes a snapshot first, moves deletes to a 14-day trash and is logged. Code written by one model is reviewed by another vendor."></a>
@@ -81,7 +81,7 @@ The free and Pro editions share the same scripts; the Pro `SKILL.md` teaches Cla
 
 ## How this repo is made
 
-This repo is generated, not edited by hand. On every release, a script in the private Pro repo builds the free edition from Pro and fails the release if anything looks like personal info or a secret. Each release is tagged with its version. Issues and pull requests are welcome here; fixes are made upstream and arrive with the next release.
+This repo is generated, not edited by hand. On every release, a script in the private Pro repo builds the free edition from Pro and fails the release if anything looks like personal info or a secret. Each release is tagged with its version, listed in [CHANGELOG.md](CHANGELOG.md) skill by skill, and published as a [GitHub Release](https://github.com/indie-dev-kevin/ai-practice/releases); watch the repo for releases to get notified. Each skill folder has its own README with its recent changes. Issues and pull requests are welcome here; fixes are made upstream and arrive with the next release.
 
 ## Related
 
