@@ -1,20 +1,68 @@
+<p align="right"><strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a></p>
+
 # AI practice
 
-Companion repo for the guide **[AI 最佳使用实践](https://ai.tianda.studio/guides/ai-practice/)** (AI best practices) at ai.tianda.studio: which AI to use, how to use it and what it costs, updated as my own setup changes. The guide explains the why; this repo holds the tools it uses, one folder each.
+[![Stars](https://img.shields.io/github/stars/indie-dev-kevin/ai-practice?style=flat-square&color=FF6B5B&labelColor=0D1030)](https://github.com/indie-dev-kevin/ai-practice/stargazers) [![Version](https://img.shields.io/github/v/tag/indie-dev-kevin/ai-practice?sort=date&style=flat-square&label=version&color=A5B4FC&labelColor=0D1030)](https://github.com/indie-dev-kevin/ai-practice/tags) [![License: MIT](https://img.shields.io/badge/license-MIT-8B8496?style=flat-square&labelColor=0D1030)](LICENSE) [![Guide](https://img.shields.io/badge/guide-ai.tianda.studio-5EEAD4?style=flat-square&labelColor=0D1030)](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=badge-guide)
 
-> **This is the free edition.** It is generated automatically from the Pro edition on every release, so it stays current. Parts marked 「Pro 版」 need [Tianda Pro](https://ai.tianda.studio/me/).
+The tools behind my guide *AI best practices*: which AI to use, how to use it and what it costs, updated as my own setup changes. First up is **`tongchou`**, the orchestrator skill I run every day: Claude owns the goal, the plan and the review, and other models do the work. Shared for you to read and learn from; take the parts that fit your own setup.
+
+**[Read the guide →](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-cta-guide)** · **[tongchou](#tongchou-let-claude-lead-not-do-all-the-work)** · **[Example prompts](#what-it-looks-like-in-use)** · **[How to use this repo](#how-to-use-this-repo)** · **[Free and Pro](#free-and-pro)**
+
+<p align="center">
+  <a href="https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=hero-image"><img src="./assets/readme/hero.en.webp" width="100%" alt="How tongchou works: Claude leads (goal, plan, review, report) and hands tasks to dispatch.py, which sends code to Codex and, in Pro, research to Gemini, copy to headless Claude and bulk jobs to a cheap model. Every dispatch takes a snapshot first, moves deletes to a 14-day trash and is logged. Code written by one model is reviewed by another vendor."></a>
+</p>
+
+---
 
 | Folder | What it is | Guide chapter |
 |---|---|---|
-| [`tongchou`](tongchou/) | Orchestrator skill for Claude Code: Claude leads, other models do the work | 我的 AI 使用方案 |
+| [`tongchou`](tongchou/) | Orchestrator skill for Claude Code: Claude leads, other models do the work | 我的 AI 使用方案 (My AI setup) |
 
 More will be added here as the guide grows.
 
-The instructions (`SKILL.md`) and comments are in Chinese. Claude reads them fine whatever language you chat in.
+## tongchou: let Claude lead, not do all the work
 
-## tongchou: let Claude be the lead, not the only worker
+With `tongchou` (统筹, "orchestrate"), Claude owns the goal, the plan, review and the final report. The actual work goes to other models through one dispatcher: Codex writes code, Gemini does research and looks at screenshots and videos, headless Claude writes copy. When a model runs out of quota, the next one takes over.
 
-With `tongchou` (统筹, "orchestrate"), Claude owns the goal, the plan, review and the final report. The actual work goes to other models through one dispatcher: Codex writes code, Gemini does research and looks at screenshots and videos, headless Claude writes copy. When a model runs out of quota, the next one takes over automatically.
+Three things make it safe to hand work off:
+
+- **Review by a different vendor.** Code written by one model is checked by a model from another company (`review --of <task>`), so the same blind spots don't grade their own work.
+- **Recoverable deletes.** Each dispatch takes a snapshot first, `rm` goes to a 14-day trash, destructive git commands are refused, and `dispatch.py restore` rolls back.
+- **A ledger.** Every dispatch is logged; deletions and writes outside the project are flagged for Claude to check.
+
+## What it looks like in use
+
+Typed into Claude Code once the skill is in your skills folder. The instructions are in Chinese, but you can talk to it in any language.
+
+```text
+/tongchou You orchestrate. Add CSV export to the orders page:
+plan it, send the coding to Codex, then have a different
+vendor review the diff before you report back.
+```
+
+```text
+/tongchou The last task deleted more files than expected.
+Show me what the ledger flagged and restore anything
+that shouldn't have gone.
+```
+
+Claude stays in the loop: it writes the task brief, reads the worker's report, runs the tests itself and only then tells you it's done.
+
+## How to use this repo
+
+This repo is a reference, not an installer. `tongchou` encodes my own setup: which models I pay for, how I route work between them, what I refuse to let them do. It works best once you've made it yours.
+
+1. **Read the guide chapter** [我的 AI 使用方案](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=howto-guide) for why it's set up this way.
+2. **Read `tongchou/SKILL.md`** (in Chinese; ask Claude to walk you through it) and `tongchou/routing.yaml`, which decides who gets which kind of work.
+3. **Copy it** into your own skills folder (for Claude Code, `~/.claude/skills/tongchou/`) and change the routing to the models you actually have. `scripts/doctor.py` checks what's missing.
+
+### Compatibility and requirements
+
+- Written for **Claude Code** as the lead.
+- Workers: at least one of [Codex CLI](https://github.com/openai/codex), Claude Code (`claude -p`) or Gemini via `agy`. Remove the ones you don't have from `routing.yaml`.
+- Python 3.10+ with `pyyaml` and `requests`. Keys for pay-per-use models go in environment variables or `~/.config/tongchou/keys.env` (`chmod 600`).
+
+## Free and Pro
 
 | | Free | Pro |
 |---|---|---|
@@ -27,30 +75,19 @@ With `tongchou` (统筹, "orchestrate"), Claude owns the goal, the plan, review 
 | Dispatch independent tasks in parallel (`dispatch.py batch`) | | ✓ |
 | Tune routing from the ledger's rework rates (`dispatch.py stats`) | | ✓ |
 
-The free and Pro editions share the same scripts; the Pro `SKILL.md` teaches Claude the multi-worker workflow. Pro is downloaded from your account page at [ai.tianda.studio/me](https://ai.tianda.studio/me/); unzip its `tongchou` folder over this one to upgrade.
+The free and Pro editions share the same scripts; the Pro `SKILL.md` teaches Claude the multi-worker workflow.
 
-### Install
-
-```bash
-git clone https://github.com/indie-dev-kevin/ai-practice.git
-mkdir -p ~/.claude/skills
-ln -s "$PWD/ai-practice/tongchou" ~/.claude/skills/tongchou
-python3 -m pip install pyyaml requests
-python3 ~/.claude/skills/tongchou/scripts/doctor.py
-```
-
-The symlink lets `git pull` bring in updates. Then in Claude Code, type `/tongchou` or say "you orchestrate, send the coding to Codex".
-
-You need at least one worker: [Codex CLI](https://github.com/openai/codex), Claude Code (`claude -p`) or Gemini via `agy`. Remove the ones you don't have from `routing.yaml`. Keys for pay-per-use models go in environment variables or `~/.config/tongchou/keys.env` (`chmod 600`).
-
-## Related
-
-[indie-dev-kevin/build-software](https://github.com/indie-dev-kevin/build-software): companion repo for the guide [用 AI 从零开发一个可长期维护的软件项目](https://ai.tianda.studio/guides/build-software/), with skills for spec, design, build and client acceptance. Its `zhixing` (build) dispatches coding through `tongchou`.
+**Tianda Pro** is ¥9.9, paid once (WeChat Pay), and covers every skill in both repos, including future releases. Buy it and download the latest Pro edition from your account page at [ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=pro-table).
 
 ## How this repo is made
 
-This repo is generated, not edited by hand. On every release, a script in the private Pro repo builds the free edition from Pro and fails the release if anything looks like personal info or a secret. Issues and pull requests are welcome here; fixes are made upstream and arrive with the next release.
+This repo is generated, not edited by hand. On every release, a script in the private Pro repo builds the free edition from Pro and fails the release if anything looks like personal info or a secret. Each release is tagged with its version. Issues and pull requests are welcome here; fixes are made upstream and arrive with the next release.
+
+## Related
+
+- [indie-dev-kevin/build-software](https://github.com/indie-dev-kevin/build-software): companion repo for the guide *Building maintainable software with AI*, with skills for spec, design, build and client acceptance. Its `zhixing` (build) dispatches coding through `tongchou`.
+- [tianda.studio](https://tianda.studio/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=related): who made these, and how to reach me.
 
 ## License
 
-MIT
+[MIT](LICENSE)
