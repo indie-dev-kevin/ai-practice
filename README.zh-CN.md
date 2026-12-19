@@ -2,7 +2,7 @@
 
 # AI 最佳使用实践
 
-[![Stars](https://img.shields.io/github/stars/indie-dev-kevin/ai-practice?style=flat-square&color=FF6B5B&labelColor=0D1030)](https://github.com/indie-dev-kevin/ai-practice/stargazers) [![Version](https://img.shields.io/github/v/tag/indie-dev-kevin/ai-practice?sort=date&style=flat-square&label=version&color=A5B4FC&labelColor=0D1030)](https://github.com/indie-dev-kevin/ai-practice/tags) [![License: MIT](https://img.shields.io/badge/license-MIT-8B8496?style=flat-square&labelColor=0D1030)](LICENSE) [![指南](https://img.shields.io/badge/%E6%8C%87%E5%8D%97-ai.tianda.studio-5EEAD4?style=flat-square&labelColor=0D1030)](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=badge-guide-zh)
+[![Stars](https://img.shields.io/github/stars/indie-dev-kevin/ai-practice?style=flat-square&color=FF6B5B&labelColor=0D1030)](https://github.com/indie-dev-kevin/ai-practice) [![Version](https://img.shields.io/github/v/tag/indie-dev-kevin/ai-practice?sort=date&style=flat-square&label=version&color=A5B4FC&labelColor=0D1030)](https://github.com/indie-dev-kevin/ai-practice/tags) [![License: MIT](https://img.shields.io/badge/license-MIT-8B8496?style=flat-square&labelColor=0D1030)](LICENSE) [![指南](https://img.shields.io/badge/%E6%8C%87%E5%8D%97-ai.tianda.studio-5EEAD4?style=flat-square&labelColor=0D1030)](https://ai.tianda.studio/guides/ai-practice/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=badge-guide-zh)
 
 指南《AI 最佳使用实践》背后的工具：用哪个 AI、怎么用、花多少钱，随我自己的用法一起更新。第一个是 **`tongchou`**，我每天在用的统筹 Skill：Claude 负责目标、计划和复核，活交给别的模型干。放在这里给你参考和学习，挑适合你自己配置的部分拿走。
 

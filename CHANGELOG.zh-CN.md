@@ -4,6 +4,10 @@
 
 每个版本改了什么，新的在上面。标 **Pro** 的只在 Pro 版里有（[添达 Pro](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=changelog-pro-zh)），其余这个仓库里都有。
 
+## v2026.12.19.2 · 2026-12-19
+
+修复公开说明的失效链接，发版增加免费版和 Pro 版包内链接、锚点与 HTML 资源检查。
+
 ## v2026.12.19 · 2026-12-19
 
 这个仓库里的 Skill 没有变化。
