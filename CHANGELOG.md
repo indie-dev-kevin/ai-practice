@@ -4,6 +4,10 @@
 
 What changed in each release, newest first. Items marked **Pro** are only in the Pro edition ([Tianda Pro](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=changelog-pro)); everything else is in this repo too.
 
+## v2026.12.19 · 2026-12-19
+
+Nothing changed in this repo's skills.
+
 ## v2026.12.17 · 2026-12-17
 
 Each skill now has its own overview and change history. Every skill folder on GitHub has an English and a Chinese README, each repo has a changelog, and every release gets a GitHub Release page. The ai.tianda.studio pack list and account page show what changed per skill.

@@ -4,6 +4,10 @@
 
 每个版本改了什么，新的在上面。标 **Pro** 的只在 Pro 版里有（[添达 Pro](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=changelog-pro-zh)），其余这个仓库里都有。
 
+## v2026.12.19 · 2026-12-19
+
+这个仓库里的 Skill 没有变化。
+
 ## v2026.12.17 · 2026-12-17
 
 每个 Skill 有了自己的说明页和更新记录：GitHub 上每个 Skill 文件夹都有中英文说明，仓库有更新记录，每次发版生成 GitHub Release；网站工具包和「我的」页按 Skill 显示改了什么。
