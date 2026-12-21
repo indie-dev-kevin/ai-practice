@@ -77,7 +77,7 @@ This repo is a reference, not an installer. `tongchou` encodes my own setup: whi
 
 The free and Pro editions share the same scripts; the Pro `SKILL.md` teaches Claude the multi-worker workflow.
 
-**Tianda Pro** is ¥9.9, paid once (WeChat Pay), and covers every skill in both repos, including future releases. Buy it and download the latest Pro edition from your account page at [ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=pro-table).
+**Tianda Pro** is ¥99, paid once (WeChat Pay), and covers every skill in both repos, including future releases. Buy it and download the latest Pro edition from your account page at [ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=pro-table).
 
 ## How this repo is made
 

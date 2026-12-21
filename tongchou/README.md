@@ -41,7 +41,7 @@ Needs Python 3.10+ with `pyyaml` and `requests`, and at least one worker: [Codex
 
 ## Free and Pro
 
-The free edition covers the main line: code to Codex, review by a different vendor, recoverable deletes, the ledger and audit. Pro adds routing by task type to several workers (research and screenshot review to Gemini, copy to headless Claude, bulk jobs to a cheap model), automatic fallback when a worker runs out of quota, parallel dispatch, pinning a worker to a task, and tuning the split from the ledger. Tianda Pro is ¥9.9, paid once: [ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=skill-tongchou-pro).
+The free edition covers the main line: code to Codex, review by a different vendor, recoverable deletes, the ledger and audit. Pro adds routing by task type to several workers (research and screenshot review to Gemini, copy to headless Claude, bulk jobs to a cheap model), automatic fallback when a worker runs out of quota, parallel dispatch, pinning a worker to a task, and tuning the split from the ledger. Tianda Pro is ¥99, paid once: [ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=skill-tongchou-pro).
 
 ## Recent changes
 

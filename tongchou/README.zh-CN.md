@@ -40,7 +40,7 @@
 
 ## 免费版和 Pro
 
-免费版覆盖主线：代码派给 Codex、换一家复核、删除可恢复、账本和审计。Pro 加上：按活的性质分给多个执行者（调研和看图给 Gemini，文案给 Claude 无头模式，批量小活给便宜模型）、额度用完自动换人、批量并行派活、点名执行者、看账本调分工。添达 Pro 一次 ¥9.9：[ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=skill-tongchou-pro-zh)。
+免费版覆盖主线：代码派给 Codex、换一家复核、删除可恢复、账本和审计。Pro 加上：按活的性质分给多个执行者（调研和看图给 Gemini，文案给 Claude 无头模式，批量小活给便宜模型）、额度用完自动换人、批量并行派活、点名执行者、看账本调分工。添达 Pro 一次 ¥99：[ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=skill-tongchou-pro-zh)。
 
 ## 最近更新
 

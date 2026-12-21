@@ -75,7 +75,7 @@ Claude 全程在场：写任务书、看执行者的报告、自己跑测试，�
 
 免费版和 Pro 的脚本是同一套，Pro 的 `SKILL.md` 多教了 Claude 怎么用多个执行者。
 
-**添达 Pro**：¥9.9，一次付清（微信支付），两个仓库的全部 Skill 都包含，以后的新版本也包含。在 [ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=pro-table-zh) 开通，开通后在同一页下载最新的 Pro 版。
+**添达 Pro**：¥99，一次付清（微信支付），两个仓库的全部 Skill 都包含，以后的新版本也包含。在 [ai.tianda.studio/me](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=pro-table-zh) 开通，开通后在同一页下载最新的 Pro 版。
 
 ## 这个仓库是怎么来的
 
