@@ -6,7 +6,7 @@
   dispatch.py use [池名] [--ws DIR]
   dispatch.py pin [简称或执行者] [--task ID] [--ws DIR]
   dispatch.py unpin [--task ID | --all] [--ws DIR]
-  dispatch.py batch 清单.yaml [--ws DIR]      （清单项可写 plan_only: true）
+  dispatch.py batch 清单.yaml [--ws DIR]      （清单项可写 input / plan_only / readonly）
   dispatch.py verdict 任务号 pass|rework|reject [--note "..."] [--ws DIR]
   dispatch.py restore 任务号 [--dry-run] [--ws DIR]
   dispatch.py pending [--ws DIR]
@@ -14,11 +14,12 @@
 
 常用选项：
   --out FILE        结果写到哪（默认 .tongchou/runs/<时间>-<操作>.md）
-  --input FILE      附在提示词后面的材料，可多次（只对文本模型；Codex 自己会读文件）
+  --input FILE      附在提示词后面的材料，可多次（纯文本模型拼入正文；CLI/Codex 传路径，跨类型兜底自动适配）
   --var k=v         替换提示词里的 {k}，可多次
   --json            要求返回 JSON（文本模型用 response_format；Codex 配 --schema）
   --schema FILE     Codex 的 --output-schema
   --search          Codex 联网（路由里写了 search: true 时自动加）
+  --no-thinking     关闭支持该参数的纯文本 API 思考模式（bulk 路由已默认关闭）
   --effort LEVEL     Codex 思考强度 low/medium/high（默认按路由表，路由没写就是 operator 的 high）
   --cd DIR          CLI 的工作目录（默认是 .tongchou 所在的项目根）
   --ws DIR          项目根或 .tongchou 目录（默认当前目录）
@@ -228,16 +229,85 @@ def with_prefix(text: str, prefix: str | None) -> str:
     return body.rstrip() + "\n\n---\n\n" + text
 
 
-def run_chat(a, text: str, out: Path, worker: dict, routing: dict) -> dict:
+def _extract_responses_text(data: dict) -> str:
+    if isinstance(data.get("output_text"), str) and data["output_text"]:
+        return data["output_text"]
+    parts = []
+    for item in data.get("output") or []:
+        if not isinstance(item, dict) or item.get("type") != "message":
+            continue
+        for block in item.get("content") or []:
+            if isinstance(block, dict) and block.get("type") in ("output_text", "text"):
+                text = block.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+    return "".join(parts)
+
+
+def _normalize_chat_usage(raw: dict) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    usage = {}
+    inp = raw.get("input_tokens") if type(raw.get("input_tokens")) is int else raw.get("prompt_tokens")
+    outp = raw.get("output_tokens") if type(raw.get("output_tokens")) is int else raw.get("completion_tokens")
+    if type(inp) is int and inp >= 0:
+        usage["input_tokens"] = inp
+    if type(outp) is int and outp >= 0:
+        usage["output_tokens"] = outp
+    in_details = raw.get("input_tokens_details") or raw.get("prompt_tokens_details")
+    if isinstance(in_details, dict):
+        cached = in_details.get("cached_tokens")
+        if type(cached) is int and cached >= 0:
+            usage["cached_input_tokens"] = cached
+    out_details = raw.get("output_tokens_details") or raw.get("completion_tokens_details")
+    if isinstance(out_details, dict):
+        reasoning = out_details.get("reasoning_tokens")
+        if type(reasoning) is int and reasoning >= 0:
+            usage["reasoning_tokens"] = reasoning
+    return usage or None
+
+
+def _apply_thinking(body: dict, prov: dict, want_thinking: bool | None) -> None:
+    if want_thinking is None:
+        return
+    mode = prov.get("thinking_mode")
+    if mode == "enable_thinking":
+        body["enable_thinking"] = bool(want_thinking)
+    elif mode == "thinking_type":
+        body["thinking"] = {"type": "enabled" if want_thinking else "disabled"}
+
+
+def run_chat(a, text: str, out: Path, worker: dict, routing: dict,
+             opts: dict | None = None) -> dict:
     prov = routing["providers"][worker["provider"]]
     key = common.get_key(prov["key"])
-    body = {"model": worker["model"], "messages": [{"role": "user", "content": text}],
-            "temperature": a.temperature}
-    if a.json:
-        body["response_format"] = {"type": "json_object"}
+    want_search = bool(a.search or (opts or {}).get("search"))
+    want_thinking = False if getattr(a, "no_thinking", False) else (opts or {}).get("thinking")
+    search_mode = prov.get("search_mode")
+    use_responses = (prov.get("api") == "responses") or (want_search and search_mode == "responses")
+
+    if use_responses:
+        url = prov["base_url"].rstrip("/") + "/responses"
+        body = {"model": worker["model"], "input": text}
+        if want_search:
+            body["tools"] = [{"type": "web_search"}]
+        _apply_thinking(body, prov, want_thinking)
+    else:
+        url = prov["base_url"].rstrip("/") + "/chat/completions"
+        body = {"model": worker["model"], "messages": [{"role": "user", "content": text}],
+                "temperature": a.temperature}
+        if a.json:
+            body["response_format"] = {"type": "json_object"}
+        if want_search and search_mode == "enable_search":
+            body["enable_search"] = True
+            strategy = (opts or {}).get("search_strategy") or prov.get("search_strategy")
+            if strategy:
+                body["search_options"] = {"search_strategy": strategy}
+        _apply_thinking(body, prov, want_thinking)
+
     t0 = time.monotonic()
     try:
-        r = requests.post(prov["base_url"].rstrip("/") + "/chat/completions", json=body,
+        r = requests.post(url, json=body,
                           timeout=a.timeout if a.timeout is not None else 600,
                           headers={"Authorization": f"Bearer {key}"})
     except requests.Timeout:
@@ -247,11 +317,29 @@ def run_chat(a, text: str, out: Path, worker: dict, routing: dict) -> dict:
     dt = round(time.monotonic() - t0, 1)
     if r.status_code >= 400:
         return dict(ok=False, seconds=dt, status=r.status_code, error=r.text[:300])
-    data = r.json()
-    out.write_text(data["choices"][0]["message"]["content"] or "", encoding="utf-8")
-    u = data.get("usage") or {}
-    return dict(ok=True, seconds=dt, served_model=data.get("model"),
-                prompt_tokens=u.get("prompt_tokens"), completion_tokens=u.get("completion_tokens"))
+    try:
+        data = r.json()
+    except ValueError:
+        return dict(ok=False, seconds=dt, status=r.status_code, error=f"返回非 JSON：{r.text[:300]}")
+    if use_responses:
+        content = _extract_responses_text(data)
+    else:
+        choices = data.get("choices") if isinstance(data, dict) else None
+        if not choices or not isinstance(choices, list):
+            return dict(ok=False, seconds=dt, status=r.status_code, error=f"缺少 choices：{str(data)[:300]}")
+        content = (choices[0].get("message") or {}).get("content") or ""
+    out.write_text(content, encoding="utf-8")
+    raw_usage = data.get("usage") or {}
+    usage = _normalize_chat_usage(raw_usage)
+    res = dict(ok=True, seconds=dt, served_model=data.get("model"),
+               search=want_search,
+               prompt_tokens=raw_usage.get("prompt_tokens") if "prompt_tokens" in raw_usage else raw_usage.get("input_tokens"),
+               completion_tokens=raw_usage.get("completion_tokens") if "completion_tokens" in raw_usage else raw_usage.get("output_tokens"))
+    if want_thinking is not None:
+        res["thinking"] = bool(want_thinking)
+    if usage:
+        res["usage"] = usage
+    return res
 
 
 def dispatch_parser() -> argparse.ArgumentParser:
@@ -266,8 +354,9 @@ def dispatch_parser() -> argparse.ArgumentParser:
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--schema")
     ap.add_argument("--search", action="store_true")
+    ap.add_argument("--no-thinking", action="store_true", help="关闭支持该参数的纯文本模型思考模式")
     ap.add_argument("--cd")
-    ap.add_argument("--profile", default="operator", help="Codex profile（~/.codex/<name>.config.toml），默认 operator；用户 2026-11-24 同意白模试 astra")
+    ap.add_argument("--profile", default="operator", help="Codex profile（~/.codex/<name>.config.toml），默认 operator；主控用 astra（gpt-6.3-astra）")
     ap.add_argument("--effort", choices=["low", "medium", "high"], help="Codex 思考强度，默认按路由表或 operator profile")
     ap.add_argument("--ws")
     ap.add_argument("--task", default="")
@@ -282,6 +371,23 @@ def dispatch_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def validate_inputs(inputs: list[str], *, check_utf8: bool) -> None:
+    for raw in inputs:
+        path = Path(raw).expanduser()
+        if not path.exists():
+            raise SystemExit(f"找不到 --input 文件：{raw}")
+        if not path.is_file():
+            raise SystemExit(f"--input 不是普通文件：{raw}")
+        try:
+            if check_utf8:
+                path.read_text(encoding="utf-8")
+            else:
+                with path.open("rb") as f:
+                    f.read(1)
+        except (OSError, UnicodeDecodeError) as error:
+            raise SystemExit(f"无法读取 --input 文件 {raw}：{error}") from error
+
+
 def read_prompt(a, kind: str, prefix: str | None, readonly: bool) -> str:
     text = Path(a.prompt).expanduser().read_text(encoding="utf-8") if a.prompt else a.text
     for kv in a.var:
@@ -290,7 +396,11 @@ def read_prompt(a, kind: str, prefix: str | None, readonly: bool) -> str:
     if kind == "chat":
         for f in a.input:
             path = Path(f).expanduser()
-            text += f"\n\n===== {path.name} =====\n" + path.read_text(encoding="utf-8")
+            try:
+                content = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                raise SystemExit(f"无法读取 --input 文件 {f}：{error}") from error
+            text += f"\n\n===== {path.name} =====\n" + content
     elif a.input:
         text += "\n\n相关文件（自己去读）：\n" + "\n".join(f"- {Path(f).expanduser().resolve()}" for f in a.input)
     if getattr(a, "plan_only", False):
@@ -322,7 +432,7 @@ def run_worker(a, text: str, out: Path, cd: Path, name: str, opts: dict, routing
     if worker["kind"] == "codex":
         return run_codex(a, text, out, opts, cd, worker, worker_env=worker_env)
     if worker["kind"] == "chat":
-        return run_chat(a, text, out, worker, routing)
+        return run_chat(a, text, out, worker, routing, opts=opts)
     if worker["kind"] == "cli":
         return run_cli(a, text, out, worker, cd, worker_env=worker_env)
     raise SystemExit(f"不认识的执行者类型 {worker['kind']}")
@@ -454,36 +564,62 @@ def report_attempt(wname: str, model: str | None, out: Path, res: dict,
         print("错误：" + str(res.get("error") or f"exit={res.get('exit')}，看 {res.get('log')}"), file=sys.stderr)
 
 
+def effective_pin_for(ws: Path, target: str, task: str | None, review_task: str | None) -> tuple[dict | None, str | None]:
+    pin, pin_task = common.match_pin(ws, task or review_task or "")
+    if target == "review":
+        # 项目级点名、父任务继承点名、未传独立 --task 或 --task 与 --of 相同，均不覆盖 review 跨家选择
+        if not task or task == review_task or pin_task != task:
+            return None, None
+    return pin, pin_task
+
+
 def dispatch(a, routing: dict) -> int:
     ws = common.ws_dir(a.ws)
     restore.cleanup_old_trash(ws)
     pool = common.current_pool(routing)
     review_task = a.of if a.target == "review" else None
-    pin, pin_task = common.match_pin(ws, a.task or review_task or "")
+    pin, pin_task = effective_pin_for(ws, a.target, a.task, review_task)
     pinned = pin["worker"] if pin else None
     author = a.author
     if not author and review_task:
         row = common.latest_dispatch(ws, review_task, author_only=True)
         if not row:
-            raise SystemExit(f"任务 {review_task} 没有成功的非 review 派活，请提供 --author <执行者>")
+            raise SystemExit(f"任务 {review_task} 没有成功的非只读交付派活，请提供 --author <执行者>")
         author = row["worker"]
+    if a.readonly is False and a.target in common.READONLY_ROUTES:
+        raise SystemExit(f"只读路由 {a.target} 不允许设为 readonly: false")
     route, primary, opts = common.resolve(a.target, routing, author, pool=pool, pinned=pinned)
     worker = routing["workers"][primary]
     readonly = is_readonly(a)
+    fallback = [] if a.no_fallback else opts.get("fallback", [])
+    candidates = list(dict.fromkeys([primary, *fallback]))
+    has_chat_candidate = any(routing["workers"][c]["kind"] == "chat" for c in candidates)
+    if a.input:
+        validate_inputs(a.input, check_utf8=has_chat_candidate)
     pin_fields = {}
     if pin:
         pin_fields = {"pinned": pinned, "pin_scope": "task" if pin_task is not None else "project"}
         print(f"点名：{common.pin_label(pin['label'], primary, routing)}", flush=True)
         if route == "review" and worker.get("family") == routing["workers"][author]["family"]:
-            print("复核者和作者同一家（点名）", flush=True)
+            print("复核者和作者同一家（点名，仅作辅助检查，不替代独立验收）", flush=True)
         if worker["kind"] == "chat" and not readonly:
             print("文本模型不会改文件，结果只是一份回答", flush=True)
-    text = read_prompt(a, worker["kind"], opts.get("prefix"), readonly)
+    if route == "review" and review_task:
+        chain_workers = common.fallback_chain_workers(ws, review_task)
+        chain_families = list(dict.fromkeys(
+            routing["workers"].get(w, {}).get("family") for w in chain_workers
+            if routing["workers"].get(w, {}).get("family")
+        ))
+        if len(chain_families) > 1:
+            print(
+                f"警告：任务 {review_task} 曾跨家兜底（{' → '.join(chain_workers)}），多方均可能参与实现，"
+                "本次复核不构成完全独立验收，需统筹复核累计 diff",
+                flush=True,
+            )
+    prompt_by_kind: dict[str, str] = {}
     out = output_path(a, ws)
     out.parent.mkdir(parents=True, exist_ok=True)
     cd = work_dir(a, ws)
-    fallback = [] if a.no_fallback else opts.get("fallback", [])
-    candidates = list(dict.fromkeys([primary, *fallback]))
     has_cli_candidate = any(routing["workers"][c]["kind"] in ("codex", "cli") for c in candidates)
     progress = progress_file_path(ws, a.task, out)
     if has_cli_candidate:
@@ -493,7 +629,7 @@ def dispatch(a, routing: dict) -> int:
         snap = dict(tag=None, snapshot_ref=None, backup=None, trash=None)
     try:
         show_pending_hint(common.read_ledger(ws), file=sys.stderr)
-        if a.task and not readonly and route not in common.READONLY_ROUTES:
+        if a.task and not readonly:
             task_root = common.base_task(a.task)
 
             def redispatch_verdict(task, _attempt):
@@ -507,14 +643,18 @@ def dispatch(a, routing: dict) -> int:
     fallback_from = None
     for index, name in enumerate(candidates):
         worker = routing["workers"][name]
-        executes = worker["kind"] in ("codex", "cli")
+        kind = worker["kind"]
+        if kind not in prompt_by_kind:
+            prompt_by_kind[kind] = read_prompt(a, kind, opts.get("prefix"), readonly)
+        base_text = prompt_by_kind[kind]
+        executes = kind in ("codex", "cli")
         w_env = None
-        attempt_text = text
+        attempt_text = base_text
         if executes:
             shim_dir = restore.prepare_agy_shims(ws, cd) if is_agy_worker(worker) else None
             w_env = restore.build_worker_env(ws, cd, Path(snap["trash"]), shim_dir=shim_dir)
             w_env["TONGCHOU_PROGRESS"] = str(progress)
-            attempt_text = append_progress_instruction(text, progress)
+            attempt_text = append_progress_instruction(base_text, progress)
         retry_of_network = False
         while True:
             previous = output_stamp(out)
@@ -548,8 +688,9 @@ def dispatch(a, routing: dict) -> int:
             model = worker.get("model")
             common.record(
                 ws, type="dispatch", started_at=started_at, task=a.task, pool=pool, route=route, worker=name,
-                model=model, prompt=a.prompt or "(--text)", out=str(attempt_out), fallback_from=fallback_from,
-                fallback_reason="额度/限流" if fallback_from else None, **pin_fields, **res,
+                model=model, prompt=a.prompt or "(--text)", out=str(attempt_out), readonly=readonly,
+                fallback_from=fallback_from, fallback_reason="额度/限流" if fallback_from else None,
+                **pin_fields, **res,
             )
             report_attempt(
                 name, model, attempt_out, res,
@@ -574,21 +715,30 @@ def dispatch(a, routing: dict) -> int:
     return 1
 
 
-def batch_jobs(a, ws: Path) -> list[argparse.Namespace]:
+def batch_jobs(a, ws: Path, routing: dict | None = None) -> list[argparse.Namespace]:
+    if routing is None:
+        routing = common.load_routing()
+    pool = common.current_pool(routing)
+    routes = common.effective_routes(routing, pool)
     items = yaml.safe_load(Path(a.manifest).expanduser().read_text(encoding="utf-8"))
     if not isinstance(items, list) or not items:
         raise SystemExit("批量清单必须是非空的 YAML 列表")
     parser = dispatch_parser()
     jobs = []
     outputs = set()
+    seen_tasks = set()
+    resolved_meta: list[tuple[argparse.Namespace, str, str, bool]] = []
     for index, item in enumerate(items, start=1):
         required = ("target", "prompt", "task")
-        optional = ("out", "cd", "search", "effort", "of", "author", "readonly", "plan_only")
+        optional = ("out", "cd", "search", "effort", "of", "author", "readonly", "plan_only", "input")
         if not isinstance(item, dict) or any(not isinstance(item.get(k), str) or not item[k] for k in required):
             raise SystemExit(f"批量清单第 {index} 项需要非空的 target、prompt 和 task 字符串")
         unknown = set(item) - set(required) - set(optional)
         if unknown:
             raise SystemExit(f"批量清单第 {index} 项包含未知字段：{', '.join(map(str, unknown))}")
+        if item["task"] in seen_tasks:
+            raise SystemExit(f"批量清单存在重复任务号：{item['task']}")
+        seen_tasks.add(item["task"])
         args = [item["target"], f"--prompt={item['prompt']}", f"--task={item['task']}", f"--ws={ws}"]
         for key in ("out", "cd", "effort", "of", "author"):
             if key in item:
@@ -598,6 +748,16 @@ def batch_jobs(a, ws: Path) -> list[argparse.Namespace]:
         for key in ("search", "readonly", "plan_only"):
             if key in item and not isinstance(item[key], bool):
                 raise SystemExit(f"批量清单第 {index} 项的 {key} 必须是 true 或 false")
+        if item.get("readonly") is False and item["target"] in common.READONLY_ROUTES:
+            raise SystemExit(f"批量清单第 {index} 项：只读路由 {item['target']} 不允许设为 readonly: false")
+        if "input" in item:
+            raw_inputs = item["input"]
+            if not isinstance(raw_inputs, list) or not raw_inputs or any(
+                not isinstance(path, str) or not path for path in raw_inputs
+            ):
+                raise SystemExit(f"批量清单第 {index} 项的 input 必须是非空字符串的非空列表")
+            for path in raw_inputs:
+                args.append(f"--input={path}")
         if item.get("search"):
             args.append("--search")
         if item.get("plan_only"):
@@ -611,7 +771,35 @@ def batch_jobs(a, ws: Path) -> list[argparse.Namespace]:
             raise SystemExit(f"批量清单第 {index} 项与其他任务的结果或日志路径冲突：{out}")
         outputs.update(artifacts)
         job.out = str(out)
+        review_task = job.of if job.target == "review" else None
+        author = job.author
+        if not author and review_task:
+            row = common.latest_dispatch(ws, review_task, author_only=True)
+            if not row:
+                raise SystemExit(f"批量清单第 {index} 项：任务 {review_task} 没有成功的非只读交付派活，请提供 author")
+            author = row["worker"]
+        pin, _ = effective_pin_for(ws, job.target, job.task, review_task)
+        pinned = pin["worker"] if pin else None
+        _, eff_worker, opts = common.resolve(job.target, routing, author, pool=pool, pinned=pinned)
+        try:
+            _, unpinned_worker, _ = common.resolve(job.target, routing, author, pool=pool, pinned=None)
+        except SystemExit:
+            unpinned_worker = eff_worker
+        candidates = list(dict.fromkeys([eff_worker, *opts.get("fallback", [])]))
+        if job.input:
+            has_chat = any(routing["workers"][c]["kind"] == "chat" for c in candidates)
+            validate_inputs(job.input, check_utf8=has_chat)
+        is_direct_worker = job.target not in routes
+        resolved_meta.append((job, unpinned_worker, eff_worker, is_direct_worker))
         jobs.append(job)
+    for (j1, u1, e1, d1), (j2, u2, e2, d2) in combinations(resolved_meta, 2):
+        # 方案对比（双方均 plan_only）或显式指定执行者时，不允许 pin 把原本不同的模型折叠成同一执行者
+        is_compare = (j1.plan_only and j2.plan_only) or d1 or d2
+        if is_compare and u1 != u2 and e1 == e2:
+            raise SystemExit(
+                f"当前点名把批量任务 {j1.task}（原 {u1}）和 {j2.task}（原 {u2}）折叠成了同一个执行者 {e1}；"
+                "请先 dispatch.py unpin 后再跑多模型对比"
+            )
     for first, second in combinations((job for job in jobs if not is_readonly(job)), 2):
         left, right = Path(first.cd), Path(second.cd)
         if left.is_relative_to(right) or right.is_relative_to(left):
@@ -625,7 +813,7 @@ def batch_jobs(a, ws: Path) -> list[argparse.Namespace]:
 def run_batch(a) -> int:
     routing = common.load_routing()
     common.current_pool(routing)
-    jobs = batch_jobs(a, common.ws_dir(a.ws))
+    jobs = batch_jobs(a, common.ws_dir(a.ws), routing)
     with ThreadPoolExecutor() as pool:
         futures = [pool.submit(dispatch, job, routing) for job in jobs]
     print("批量汇总")
@@ -644,17 +832,18 @@ def run_batch(a) -> int:
 
 def record_verdict(a) -> int:
     ws = common.ws_dir(a.ws)
-    latest = common.latest_dispatch(ws, a.task)
-    if latest is None:
+    target = common.latest_verdict_target(ws, a.task)
+    if target is None:
         raise SystemExit(f"账本里没有任务 {a.task} 的派活记录")
-    route, worker = latest.get("route", ""), latest["worker"]
+    route, worker = target.get("route", ""), target["worker"]
+    extra = {"phase": target["phase"]} if target.get("phase") == "plan" else {}
     common.record(ws, type="verdict", task=a.task, route=route, worker=worker,
-                  verdict=a.verdict, note=a.note)
+                  verdict=a.verdict, note=a.note, **extra)
     print(f"{a.task}\t{route or '-'}\t{worker}\t{a.verdict}")
     return 0
 
 
-POOL_PREVIEW_ROUTES = ("code", "default", "research")
+POOL_PREVIEW_ROUTES = ("code", "default", "research", "research-zh", "write", "write-en", "bulk", "look", "blind-deliverable")
 
 
 def manage_pin(a) -> int:
@@ -782,7 +971,10 @@ def show_stats(a) -> int:
     for row in ledger:
         if row.get("type") == "restore":
             continue
-        groups[row.get("route") or "-", row.get("worker") or "-"].append(row)
+        route_label = row.get("route") or "-"
+        if row.get("phase") == "plan":
+            route_label = f"{route_label}(plan)"
+        groups[route_label, row.get("worker") or "-"].append(row)
     print("route\tworker\t次数\t执行成功\t兜底次数\tpass\trework\treject\t平均耗时(s)\t失败原因\t总 token（输入/输出）")
     print(f"当前池：{pool}")
     status = common.pin_status(ws, routing)

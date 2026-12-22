@@ -25,7 +25,7 @@ DEFAULT_POOL = "codex"
 DEFAULT_POOL_FILE = Path.home() / ".config" / "tongchou" / "pool"
 WS_DIRNAME = ".tongchou"
 SUBCOMMANDS = {"batch", "verdict", "pending", "stats", "use", "restore", "pin", "unpin"}
-READONLY_ROUTES = {"look", "read-long", "research", "review"}
+READONLY_ROUTES = {"look", "read-long", "research", "research-zh", "review", "blind-deliverable"}
 PIN_FILENAME = "pin.json"
 VERDICTS = ("pass", "rework", "reject")
 
@@ -161,6 +161,10 @@ def resolve(target: str, routing: dict, author: str | None = None, *,
         key: value for key, value in spec.items() if key not in {"worker", "workers", "fallback"}
     }
     if pinned is not None:
+        if target == "review":
+            w = workers[pinned]
+            if w.get("kind") not in ("codex", "cli") or not w.get("family"):
+                raise SystemExit(f"点名的执行者 {pinned} 不具备复核能力（需要 CLI 执行能力且配置了 family）")
         return target, pinned, opts
 
     primary, fallback = route_workers(spec)
@@ -312,6 +316,12 @@ def base_task(task: str) -> str:
     return re.sub(r"-r[0-9]+$", "", task)
 
 
+def is_readonly_row(row: dict) -> bool:
+    if isinstance(row.get("readonly"), bool):
+        return row["readonly"]
+    return row.get("phase") == "plan" or row.get("route") in READONLY_ROUTES
+
+
 def pending_dispatches(rows: list[dict]) -> dict[str, dict]:
     pending = {}
     for row in rows:
@@ -320,9 +330,9 @@ def pending_dispatches(rows: list[dict]) -> dict[str, dict]:
             continue
         kind = row.get("type", "dispatch")
         if kind == "verdict":
-            pending.pop(task, None)
-        elif (kind == "dispatch" and row.get("ok") and row.get("phase") != "plan"
-              and row.get("route") not in READONLY_ROUTES):
+            if row.get("phase") != "plan":
+                pending.pop(task, None)
+        elif kind == "dispatch" and row.get("ok") and not is_readonly_row(row):
             pending.pop(task, None)
             pending[task] = row
     return pending
@@ -359,9 +369,57 @@ def latest_dispatch(ws: Path, task: str, *, author_only: bool = False) -> dict |
     for row in reversed(read_ledger(ws)):
         if row.get("type", "dispatch") != "dispatch" or row.get("task") != task:
             continue
-        if not author_only or (row.get("ok") and row.get("route") != "review"):
+        if not author_only or (row.get("ok") and not is_readonly_row(row) and row.get("phase") != "plan"):
             return row
     return None
+
+
+def latest_verdict_target(ws: Path, task: str) -> dict | None:
+    rows = read_ledger(ws)
+    pending = pending_dispatches(rows).get(task)
+    if pending is not None:
+        return pending
+    for row in reversed(rows):
+        if row.get("type", "dispatch") != "dispatch" or row.get("task") != task:
+            continue
+        if not is_readonly_row(row) and row.get("phase") != "plan":
+            return row
+    for row in reversed(rows):
+        if row.get("type", "dispatch") == "dispatch" and row.get("task") == task:
+            return row
+    return None
+
+
+def fallback_chain_workers(ws: Path, task: str) -> list[str]:
+    """返回该任务最近一次正式交付（含跨执行者兜底链）中涉及的执行者顺序列表。"""
+    rows = read_ledger(ws)
+    latest_idx = None
+    for idx in range(len(rows) - 1, -1, -1):
+        row = rows[idx]
+        if (row.get("type", "dispatch") == "dispatch" and row.get("task") == task
+                and row.get("ok") and not is_readonly_row(row) and row.get("phase") != "plan"):
+            latest_idx = idx
+            break
+    if latest_idx is None:
+        return []
+    chain = [rows[latest_idx]["worker"]]
+    prev_worker = rows[latest_idx].get("fallback_from")
+    idx = latest_idx - 1
+    while prev_worker and idx >= 0:
+        chain.append(prev_worker)
+        found = None
+        for j in range(idx, -1, -1):
+            row = rows[j]
+            if (row.get("type", "dispatch") == "dispatch" and row.get("task") == task
+                    and row.get("worker") == prev_worker and not row.get("ok")):
+                found = j
+                break
+        if found is None:
+            break
+        prev_worker = rows[found].get("fallback_from")
+        idx = found - 1
+    chain.reverse()
+    return list(dict.fromkeys(chain))
 
 
 def _stream_final_text(obj: dict) -> str | None:
@@ -415,9 +473,10 @@ def extract_stream_result(stdout: str) -> str:
 
 
 def stream_metadata(stdout: str) -> dict:
-    """读取各 CLI 自报的模型和用量。每个 Codex turn 单独计用量。"""
+    """读取各 CLI 自报的模型和用量。每个 Codex turn 单独计用量；agy 缺 result.usage 时退回累加已完成 step_update。"""
     metadata = {}
     usage = {}
+    step_usage = {}
     for line in stdout.splitlines():
         event = stream_event(line)
         if event is None:
@@ -437,6 +496,15 @@ def stream_metadata(stdout: str) -> dict:
             cache_key = "cache_read_input_tokens"
         elif event.get("event") == "init" and isinstance(event.get("init"), dict):
             model = event["init"].get("model")
+        elif event.get("event") == "step_update" and isinstance(event.get("step_update"), dict):
+            step = event["step_update"]
+            if step.get("state") == "DONE" and isinstance(step.get("usage"), dict):
+                su = step["usage"]
+                for key, source in (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
+                                    ("cached_input_tokens", "cache_read_tokens")):
+                    value = su.get(source)
+                    if type(value) is int and value >= 0:
+                        step_usage[key] = step_usage.get(key, 0) + value
         elif event.get("event") == "result" and isinstance(event.get("result"), dict):
             reported = event["result"].get("usage")
             cache_key = "cache_read_tokens"
@@ -448,6 +516,7 @@ def stream_metadata(stdout: str) -> dict:
                 value = reported.get(source)
                 if type(value) is int and value >= 0:
                     usage[key] = usage.get(key, 0) + value if kind == "turn.completed" else value
-    if usage:
-        metadata["usage"] = usage
+    final_usage = usage or step_usage
+    if final_usage:
+        metadata["usage"] = final_usage
     return metadata

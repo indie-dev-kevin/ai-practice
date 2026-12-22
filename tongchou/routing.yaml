@@ -1,14 +1,26 @@
 # 统筹 /tongchou 的执行者清单和路由表。
 # 统筹可按能力、效果、价格调整（用户 2026-11-30 授权），改前写清理由；按量付费的新执行者先问用户。
-# 模型名写死到快照版本，不写“默认”“latest”。
+# 2026-12-20 调整（用户定）：清理 Claude；国内三家按量 API（百炼 / 火山方舟 / DeepSeek）全部启用；
+# 2026-12-21 调整（用户定）：国内路由兼顾效果与价格降档——write 改 qwen-plus、research-zh 改 volc-turbo、
+# bulk 改 qwen-flash 并默认关思考模式；qwen-max / volc-pro 保留供点名；视觉审查继续沿用 hydrogen / neon-medium。
+# 模型名写死到快照版本，不写“默认”“latest”（官方取消快照直指当前名者除外，如 deepseek-flash）。
 
 providers:
   bailian:
     base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
     key: DASHSCOPE_API_KEY
+    search_mode: enable_search
+    search_strategy: turbo
+    thinking_mode: enable_thinking
+  volcengine:
+    base_url: https://ark.cn-beijing.volces.com/api/v3
+    key: ARK_API_KEY
+    search_mode: responses
+    thinking_mode: thinking_type
   deepseek:
     base_url: https://api.deepseek.com/v1
     key: DEEPSEEK_API_KEY
+    thinking_mode: thinking_type
 
 # 执行者：名字 → 怎么调用、用哪个模型
 workers:
@@ -16,42 +28,9 @@ workers:
     kind: codex                      # codex exec -p operator，模型和权限都在 ~/.codex/operator.config.toml
     family: openai
     model: gpt-6.2-sol/high          # 只用于记账；真正的模型以 operator profile 为准
-    good_at: 写代码、改代码、跑命令、联网调研（--search）
+    good_at: 写代码、改代码、跑命令、海外英文文案、联网调研（--search）
     status: verified
 
-  # 可写 CLI 只在指定的 worktree 或项目目录里执行。CLI 可配置 timeout（秒），默认 10800。
-  claude-headless:
-    kind: cli
-    family: anthropic
-    model: claude-sonnet-5-5
-    cmd: [claude, -p, --model, claude-sonnet-5-5, --dangerously-skip-permissions, --output-format, stream-json, --verbose]
-    prompt_via: stdin
-    good_at: 写代码第三顺位、对外中文文案、跑测试、独立复核
-    status: approved               # 默认 code / default 的第二个兜底，write 的主力
-  claude-opus:                     # 只在用户点名 opus 时用（和主控同一份 Claude 额度，最贵）
-    kind: cli
-    family: anthropic
-    model: claude-opus-5-5
-    cmd: [claude, -p, --model, claude-opus-5-5, --dangerously-skip-permissions, --output-format, stream-json, --verbose]
-    prompt_via: stdin
-    good_at: 最难的代码和推理
-    status: approved               # 用户 2026-11-30：可点名指定
-  claude-opus-medium:              # 用户 2026-12-06 点名：Opus 5.5 用 medium 思考强度写代码（统一账号那批）
-    kind: cli
-    family: anthropic
-    model: claude-opus-5-5
-    cmd: [claude, -p, --model, claude-opus-5-5, --effort, medium, --dangerously-skip-permissions, --output-format, stream-json, --verbose]
-    prompt_via: stdin
-    good_at: 写代码（比 opus 默认档快、省额度）
-    status: approved               # 只在点名时用
-  claude-haiku:
-    kind: cli
-    family: anthropic
-    model: claude-haiku-5-5
-    cmd: [claude, -p, --model, claude-haiku-5-5, --dangerously-skip-permissions, --output-format, stream-json, --verbose]
-    prompt_via: stdin
-    good_at: 便宜的小活；单次别喂超过 100K（超了涨价）
-    status: approved               # 用户 2026-11-30：可点名指定
   gemini-cli:
     kind: cli
     family: google
@@ -60,39 +39,23 @@ workers:
     good_at: 写代码、跑测试
     status: broken                  # 2026-11-30 npm 版 5 分钟无响应，改用 agy
   # 用户 2026-11-30：Gemini 权限和 Codex 一样全开（跳过确认、关终端沙箱），删除照样走 rm 回收站；只读路由靠任务书约束，主控跑完查审计。
-  gemini:
-    kind: cli
-    family: google
-    model: gemini-4-neon-high
-    cmd: [~/.local/bin/agy, --dangerously-skip-permissions, --settings, '{"enableTerminalSandbox":false}', --model, gemini-4-neon-high, --output-format, stream-json, -p]
-    prompt_via: arg
-    good_at: 看截图、设计稿、视频，通读大量材料，联网调研（自带 search_web），给第二意见
-    status: approved                # neon-high 的只读路由入口（research / look / read-long）
   gemini-agent:
     kind: cli
     family: google
     model: gemini-4-neon-high
     cmd: [~/.local/bin/agy, --dangerously-skip-permissions, --settings, '{"enableTerminalSandbox":false}', --model, gemini-4-neon-high, --output-format, stream-json, -p]
     prompt_via: arg
-    good_at: 写代码的首个兜底，也可写文案、改文档和在交叉复核时跑命令
-    status: approved                # neon-high 的可写入口，默认 code / default 的首个兜底
-  gemini-medium:                   # 用户 2026-12-05：调研、通读、汇总降到 neon-medium，省共用额度
+    good_at: 写代码兜底、跨家独立复核、疑难视觉复查（点名时）
+    status: approved                # neon-high 入口，留给 code 兜底、review 与点名硬活
+  gemini-medium:                   # 用户 2026-12-05：调研、通读、汇总用 neon-medium；2026-12-20：视频盲评降档到此档省额
     kind: cli
     family: google
     model: gemini-4-neon-medium
     cmd: [~/.local/bin/agy, --dangerously-skip-permissions, --settings, '{"enableTerminalSandbox":false}', --model, gemini-4-neon-medium, --output-format, stream-json, -p]
     prompt_via: arg
-    good_at: 联网调研（给原始来源网址）、通读大量材料、整合报告
+    timeout: 600
+    good_at: 海外联网调研（给原始来源网址）、通读大量材料、整合报告、视频成片盲评
     status: verified                # 2026-12-05 同题对比：事实与 hydrogen 一致，hydrogen 来源全是跳转链接，选 medium
-  gemini-neon:                     # 用户 2026-11-29：只当"眼睛"看视频；--cd 指到放视频的目录
-    kind: cli
-    family: google
-    model: gemini-4-neon-high
-    cmd: [~/.local/bin/agy, --dangerously-skip-permissions, --settings, '{"enableTerminalSandbox":false}', --model, gemini-4-neon-high, --output-format, stream-json, -p]
-    prompt_via: arg
-    timeout: 600                     # 用户 2026-11-30：看图看视频统一用 neon-high（11/29 GX-p1 是 medium 测的）。沿用原来的 600 秒限制，由 dispatch 执行和记账
-    good_at: 直接读 mp4 做只读视频盲评（每秒采 1 帧，看抖动要先放慢）
-    status: verified                 # GX-p1 48 次调用全部收回；提示里要写"用 view_file 打开 MP4，别调终端"
   gemini-carbon:                   # 只在点名 carbon 时用：最强也最慢最费额度
     kind: cli
     family: google
@@ -107,8 +70,8 @@ workers:
     model: gemini-4-hydrogen-medium
     cmd: [~/.local/bin/agy, --dangerously-skip-permissions, --settings, '{"enableTerminalSandbox":false}', --model, gemini-4-hydrogen-medium, --output-format, stream-json, -p]
     prompt_via: arg
-    good_at: 最快最省：批量小活（抽取、分类、格式转换、批量初筛截图）
-    status: approved               # 用户 2026-11-30：批量小活先用它
+    good_at: 高性价比视觉审查（UI 截图、设计稿、推广画面常规复核）、批量小活兜底
+    status: approved               # 用户 2026-12-20：视觉常规审查降档至此，省 Gemini 共享额度
   opencode:
     kind: cli
     cmd: [opencode, run]
@@ -121,104 +84,121 @@ workers:
     family: alibaba
     provider: bailian
     model: qwen3.7-max-2026-06-08
-    good_at: 中文长文、较难的文本任务
-    status: pending
+    good_at: 重要对外终稿与高难度中文写作、深度中文联网调研（较贵，按需点名）
+    status: approved
 
   qwen-plus:
     kind: chat
     family: alibaba
     provider: bailian
     model: qwen3.7-plus-2026-05-26
-    good_at: 中文初稿、改写、整理
-    status: pending
+    good_at: 中文口播/推广文案主力、改写整理、高性价比中文联网调研兜底
+    status: approved
 
   qwen-flash:
     kind: chat
     family: alibaba
     provider: bailian
     model: qwen3.7-flash-2026-07-15
-    good_at: 便宜的批量小活：分类、抽取、格式转换
-    status: pending
+    good_at: 超低价大批量文本处理（≤32K 性价比最高）：清洗、分类、抽取、格式转换
+    status: approved
 
-  deepseek-pro:
+  volc-turbo:
     kind: chat
-    family: deepseek
-    provider: deepseek
-    model: deepseek-v4-pro
-    good_at: 推理、读日志、当“另一个模型”做第二意见
-    status: pending
+    family: bytedance
+    provider: volcengine
+    model: doubao-seed-2-1-turbo-260628  # 如需改用方舟推理接入点，可换成 ep-xxxx
+    good_at: 高性价比中文联网调研主力（抖音/头条同源 + 全网搜索）、中文文案兜底
+    status: approved
+
+  volc-pro:
+    kind: chat
+    family: bytedance
+    provider: volcengine
+    model: doubao-seed-2-1-pro-260628  # 如需改用方舟推理接入点，可换成 ep-xxxx
+    good_at: 深度复杂中文调研与长链路分析（价格为 turbo 的 2 倍，按需点名）
+    status: approved
 
   deepseek-flash:
     kind: chat
     family: deepseek
     provider: deepseek
-    model: deepseek-v4-flash
-    good_at: 便宜的文本小活
-    status: pending
+    model: deepseek-flash              # 官方当前模型名（底层 V4.1-Flash，闲时半价；旧名 deepseek-v4-flash 已退役）
+    good_at: 中低价文本处理与结构化拆解、中文文案/批量处理/干货汇总兜底
+    status: approved
 
 # 操作 → 执行者。统筹派活时用操作名（dispatch.py <操作>），不直接挑模型。
-# 未列出的操作走 default。code / default 由 codex 首发，额度兜底按各自的 fallback 顺序。
-# gemini-agent 是 neon-high 的可写入口。claude-headless 兼任 write 的主力。
+# 未列出的操作走 default。code / default 由 codex 首发，额度兜底切到 gemini-agent。
 routes:
   default:
     worker: codex
-    fallback: [gemini-agent, claude-headless]
-  code:                              # 写代码、改代码、重构、修 bug、补测试。用户 2026-11-30：Sonnet 和主控共用 Claude 额度，放最后
+    fallback: [gemini-agent]
+  code:                              # 独立产品开发、获客工具/落地页代码、重构、修 bug、补测试
     worker: codex
-    fallback: [gemini-agent, claude-headless]
-  review:                            # 独立复核：全新进程、默认怀疑；按作者换家，Claude Code 下也可以直接用 clean-qa agent
-    workers: [claude-headless, codex, gemini-agent]
+    fallback: [gemini-agent]
+  review:                            # 独立复核：全新进程、默认怀疑；按作者在 openai / google 之间换家
+    workers: [codex, gemini-agent]
     prefix: ~/.claude/skills/tongchou/clean-qa.md
-  research:                          # 联网调研、查资料。用户 2026-12-05：neon-medium
+  research:                          # 海外市场与英文技术调研（竞品、Reddit/X/PH、文档）
     worker: gemini-medium
     fallback: [codex]                # 兜底到 Codex 时自动带 --search、medium
     search: true
     effort: medium                   # 用户 2026-11-23 定：Codex 调研用 medium；对 Gemini 无效
-  write:                             # 对外中文文案：方案、口播稿、售前材料、改写润色。用户 2026-11-30：Claude 中文最好
-    worker: claude-headless
-    fallback: [gemini-agent]
-  digest:                            # 把大量材料整合成报告、纪要、复盘（会写文件）。用户 2026-12-05：neon-medium
+  research-zh:                       # 中文调研：自媒体选题、国内竞品、小红书/抖音/B站趋势与国内定价
+    worker: volc-turbo
+    fallback: [qwen-plus, gemini-medium]
+    search: true
+    search_strategy: turbo
+  write:                             # 中文文案通用路由（长文口播、推广脚本、对外中文材料）
+    worker: qwen-plus
+    fallback: [volc-turbo, deepseek-flash, gemini-medium]
+  write-en:                          # 海外英文文案：落地页 copy、冷邮件、PH/X/Reddit 获客帖
+    worker: codex
+    fallback: [gemini-medium]
+  digest:                            # 把大量材料整合成报告、纪要、复盘
     worker: gemini-medium
-    fallback: [claude-headless]
-  bulk:                              # 批量小活：抽取、分类、格式转换、批量初筛
+    fallback: [deepseek-flash]
+  bulk:                              # 大批量文本处理：评论清洗、获客线索初筛、分类打标、格式转换（关思考省输出 token）
+    worker: qwen-flash
+    fallback: [deepseek-flash, gemini-hydrogen]
+    thinking: false
+  look:                              # UI 截图、设计稿、推广画面常规复核（高性价比；疑难画面再点名 neon-medium / neon）
     worker: gemini-hydrogen
-    fallback: [gemini-agent]
-  look:                              # 看截图、设计稿和视频，只读。neon-high 只留给看图看视频
-    worker: gemini
-    fallback: [codex]              # gemini-neon 已同为 neon-high、同一份额度，换过去没用
-  read-long: gemini-medium           # 试跑，看账本再定。用户 2026-12-05：neon-medium
-  blind-deliverable: gemini-neon     # 用户 2026-11-29 定：盲评里"能不能交"（overall 档位 + deliverable）由 Gemini 看视频判（GX-p1：定档 4/4，Codex 2/4）；问题清单仍由 Codex 出
-  # 下面是待定的候选，用户确认后再取消注释：
-  # draft-zh: qwen-plus              # 中文初稿
-  # extract: qwen-flash              # 从文本里抽字段、分类
-  # second-opinion: deepseek-pro     # 做和查分开时的另一个模型
+    fallback: [codex]
+  read-long: gemini-medium           # 通读大量材料只读汇总（1M 窗口）
+  blind-deliverable: gemini-medium   # 视频成片盲评（2026-12-20 从 neon-high 降档到 neon-medium 省额，争议片再点名 neon）
 
 # 主力执行者池：dispatch.py use [池名] 切换（存 ~/.config/tongchou/pool，TONGCHOU_POOL 临时覆盖）。
 # 池只覆盖它写到的路由。平时用 codex 池（就是上面的 routes）；额度用完会自动兜底，
-# 只有确定 Codex 好几天都没额度时才 use claude，省掉每次先撞一下 Codex 额度。
+# 只有确定 Codex 好几天都没额度时才 use gemini，省掉每次先撞一下 Codex 额度。
 pools:
   codex: {}
-  claude:
+  gemini:
     default:
-      worker: claude-headless
-      fallback: [codex, gemini-agent]
+      worker: gemini-agent
+      fallback: [codex]
     code:
-      worker: claude-headless
-      fallback: [codex, gemini-agent]
+      worker: gemini-agent
+      fallback: [codex]
 
-# 点名用的简称（用户 2026-11-30）：用户说"这个任务执行层用 X"时，X 按这里换成执行者。
+# 点名用的简称（用户 2026-11-30；2026-12-20 清理 Claude、DeepSeek 统一指向 flash）：
+# 用户说"这个任务执行层用 X"时，X 按这里换成执行者。
 # 不要用 agy 的 --agent 参数：会按默认 Agent 的 4 倍扣 Gemini 额度。
 aliases:
   codex: codex                       # 用户定：说 codex 就是 gpt-6.2-sol high
   sol: codex
-  gemini: gemini-agent               # 用户定：说 gemini 就是 neon-high
+  gemini: gemini-agent               # 说 gemini / neon 就是 neon-high
   neon: gemini-agent
+  neon-medium: gemini-medium
   carbon: gemini-carbon
   hydrogen: gemini-hydrogen
-  sonnet: claude-headless
-  claude: claude-headless
-  opus: claude-opus
-  opus-medium: claude-opus-medium
-  haiku: claude-haiku
-  qwen: qwen-max
-  deepseek: deepseek-pro
+  qwen: qwen-plus
+  qwen-max: qwen-max
+  qwen-plus: qwen-plus
+  qwen-flash: qwen-flash
+  volc: volc-turbo
+  volc-turbo: volc-turbo
+  volc-pro: volc-pro
+  doubao: volc-turbo
+  doubao-pro: volc-pro
+  deepseek: deepseek-flash

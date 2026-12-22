@@ -4,6 +4,15 @@
 
 What changed in each release, newest first. Items marked **Pro** are only in the Pro edition ([Tianda Pro](https://ai.tianda.studio/me/?utm_source=github&utm_medium=readme&utm_campaign=ai-practice&utm_content=changelog-pro)); everything else is in this repo too.
 
+## v2026.12.22.2 · 2026-12-22
+
+**`tongchou` · orchestrate**
+
+- Upgraded to dual-lead orchestration compatible with both Antigravity (Gemini 4 Neon High) and Codex (GPT-6.3 Astra), with startup model self-check and seamless handoff.
+- Upgraded the task brief to an outcome-driven template (results, focused context, hard invariants, edge-case acceptance), added conditional 10x–100x plan-only exploration and an attack-assumptions stop rule after two consecutive failures, and added same-baseline verification to independent review.
+- Added --input reference file pre-checks with cross-type fallback and --no-thinking to dispatch.py, protected cross-vendor reviews from accidental pin overrides, tightened batch concurrency/read-only guards, and fixed ledger/verdict tracking for read-only and plan-only runs.
+- **Pro** · Re-tiered multi-model routing for cost efficiency—Gemini Hydrogen for routine visual checks and Neon Medium for overseas research and video reviews, plus Volcengine, Alibaba Bailian and DeepSeek for Chinese research, copywriting and no-thinking bulk text jobs.
+
 ## v2026.12.20 · 2026-12-20
 
 Updated the Tianda Pro price in public repository READMEs to ¥99.

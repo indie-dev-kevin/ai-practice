@@ -847,7 +847,7 @@ def test_doctor_checks_agy_models_and_all_route_references(workspace, monkeypatc
     result = run(root, script="doctor.py")
     assert result.returncode != 0
     assert "agy models" in result.stdout and "缺少 gemini-4-neon-high" in result.stdout
-    assert "claude 命令" in result.stdout
+    assert "astra profile" in result.stdout
     assert "路由 code → claude-headless" in result.stdout and "broken" in result.stdout
     assert "路由 review → gemini-agent" in result.stdout and "pending" in result.stdout
 
@@ -1127,24 +1127,54 @@ def test_pinned_quota_failure_stops_without_fallback(workspace, monkeypatch):
     assert attempt["fallback_from"] is None
 
 
-@pytest.mark.parametrize("task_args", [[], ["--task", "T3-review"]])
-def test_pinned_review_executes_same_family_with_original_prompt_constraints(workspace, task_args):
+def test_pinned_review_ignores_project_and_parent_pin_and_allows_explicit_review_task_pin(workspace):
     root, routing = workspace
+    routing["providers"]["bailian"] = {"key": "FAKE_KEY", "base_url": "https://dashscope.example/v1"}
+    routing["workers"]["qwen-plus"] = {
+        "kind": "chat", "family": "alibaba", "provider": "bailian", "model": "qwen3.7-plus", "status": "approved",
+    }
+    routing["aliases"]["qwen"] = "qwen-plus"
+    write_yaml(root / "routing.yaml", routing)
+
+    # 项目级 pin + 父任务 pin 都不能覆盖 review 跨家选择
+    assert run(root, "pin", "sonnet").returncode == 0
+    assert run(root, "code", "--task", "T3", "--text", "implement").returncode == 0
+    for extra in ([], ["--task", "T3"], ["--task", "T3-review"]):
+        r = run(root, "review", "--of", "T3", "--text", "check it", *extra)
+        assert r.returncode == 0, r.stderr
+        assert rows(root)[-1]["worker"] == "gemini-agent"
+        assert "pinned" not in rows(root)[-1]
+
+    assert run(root, "unpin").returncode == 0
+    assert run(root, "pin", "sonnet", "--task", "T3").returncode == 0
+    for extra in ([], ["--task", "T3"], ["--task", "T3-review"]):
+        r = run(root, "review", "--of", "T3", "--text", "check parent pin", *extra)
+        assert r.returncode == 0, r.stderr
+        assert rows(root)[-1]["worker"] == "gemini-agent"
+        assert "pinned" not in rows(root)[-1]
+
+    # 仅显式点名独立复核任务号（且非 --of）才允许应急同家复核
     routing["routes"]["review"]["workers"] = ["claude-headless"]
     write_yaml(root / "routing.yaml", routing)
-    assert run(root, "pin", "sonnet", "--task", "T3").returncode == 0
-    assert run(root, "code", "--task", "T3", "--text", "implement").returncode == 0
-
-    result = run(root, "review", "--of", "T3", "--text", "check it", *task_args)
+    assert run(root, "pin", "sonnet", "--task", "T3-review").returncode == 0
+    result = run(root, "review", "--of", "T3", "--task", "T3-review", "--text", "check it")
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[:2] == [
-        "点名：sonnet（claude-sonnet-5-5）", "复核者和作者同一家（点名）",
+        "点名：sonnet（claude-sonnet-5-5）",
+        "复核者和作者同一家（点名，仅作辅助检查，不替代独立验收）",
     ]
     assert "待验收 1 条（dispatch.py pending 看明细）" in result.stderr
     assert task_body(calls(root)[-1]["prompt"]) == (
         "Independent review instructions\n\n---\n\n只读任务：请勿修改项目文件。\n\ncheck it"
     )
     assert rows(root)[-1]["worker"] == "claude-headless"
+    assert rows(root)[-1]["readonly"] is True
+
+    # 点名无 CLI 能力的纯文本模型做 review 应报错拒绝
+    assert run(root, "pin", "qwen", "--task", "T3-review").returncode == 0
+    bad = run(root, "review", "--of", "T3", "--task", "T3-review", "--text", "check chat")
+    assert bad.returncode != 0
+    assert "不具备复核能力" in bad.stderr
 
 
 def test_pinned_worker_keeps_research_route_options(workspace):
@@ -1277,3 +1307,396 @@ def post(url, *, json, timeout, headers):
     assert result.stdout.splitlines()[0] == "点名：chat-stub（stub-model）"
     assert ("文本模型不会改文件，结果只是一份回答" in result.stdout) == warns
     assert (root / "result.md").read_text(encoding="utf-8") == "answer"
+
+
+def test_chat_enable_search_and_responses_web_search_record_usage(workspace, monkeypatch):
+    root, routing = workspace
+    routing["providers"]["bailian"] = {
+        "key": "FAKE_BAILIAN_KEY",
+        "base_url": "https://dashscope.example/v1",
+        "search_mode": "enable_search",
+        "search_strategy": "max",
+    }
+    routing["providers"]["volcengine"] = {
+        "key": "FAKE_ARK_KEY",
+        "base_url": "https://ark.example/api/v3",
+        "search_mode": "responses",
+    }
+    routing["workers"]["qwen-max"] = {"kind": "chat", "provider": "bailian", "model": "qwen3.7-max"}
+    routing["workers"]["volc-pro"] = {"kind": "chat", "provider": "volcengine", "model": "doubao-seed-2-1-pro"}
+    routing["routes"]["research-zh"] = {"worker": "volc-pro", "search": True}
+    routing["routes"]["research-qwen"] = {"worker": "qwen-max", "search": True}
+    write_yaml(root / "routing.yaml", routing)
+    monkeypatch.setenv("FAKE_BAILIAN_KEY", "k1")
+    monkeypatch.setenv("FAKE_ARK_KEY", "k2")
+    (root / "requests.py").write_text('''\
+class RequestException(Exception):
+    pass
+
+class Timeout(RequestException):
+    pass
+
+class FakeResponse:
+    status_code = 200
+    def __init__(self, payload):
+        self._payload = payload
+    def json(self):
+        return self._payload
+
+def post(url, *, json, timeout, headers):
+    if url.endswith("/responses"):
+        assert json["tools"] == [{"type": "web_search"}]
+        assert "input" in json
+        return FakeResponse({
+            "model": json["model"],
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": "volc-ans"}]}],
+            "usage": {"input_tokens": 120, "output_tokens": 30},
+        })
+    assert url.endswith("/chat/completions")
+    assert json["enable_search"] is True
+    assert json["search_options"] == {"search_strategy": "max"}
+    return FakeResponse({
+        "model": json["model"],
+        "choices": [{"message": {"content": "qwen-ans"}}],
+        "usage": {"prompt_tokens": 200, "completion_tokens": 50},
+    })
+''', encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(root), prepend=os.pathsep)
+
+    r1 = run(root, "research-zh", "--text", "国内热点", "--task", "R1", "--out", "r1.md")
+    assert r1.returncode == 0, r1.stderr
+    assert (root / "r1.md").read_text(encoding="utf-8") == "volc-ans"
+
+    r2 = run(root, "research-qwen", "--text", "中文竞品", "--task", "R2", "--out", "r2.md")
+    assert r2.returncode == 0, r2.stderr
+    assert (root / "r2.md").read_text(encoding="utf-8") == "qwen-ans"
+
+    stats = run(root, "stats")
+    assert stats.returncode == 0, stats.stderr
+    assert "120/30" in stats.stdout
+    assert "200/50" in stats.stdout
+    pending_out = run(root, "pending").stdout
+    assert "R1\t" not in pending_out
+    assert "R2\t" in pending_out
+
+
+def test_doctor_succeeds_without_claude_binary(workspace, monkeypatch):
+    root, routing = workspace
+    (root / "bin" / "claude").unlink()
+    codex_dir = root / ".codex"
+    codex_dir.mkdir(exist_ok=True)
+    (codex_dir / "operator.config.toml").write_text('model = "gpt-6.2-sol"\n', encoding="utf-8")
+    monkeypatch.setenv("HOME", str(root))
+    routing["routes"] = {"code": {"worker": "codex", "fallback": ["gemini-agent"]}}
+    routing["pools"] = {"codex": {}}
+    write_yaml(root / "routing.yaml", routing)
+    result = run(root, script="doctor.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "claude" not in result.stdout.lower()
+
+
+def test_chat_thinking_toggle_and_detailed_usage(workspace, monkeypatch):
+    root, routing = workspace
+    routing["providers"]["bailian"] = {
+        "key": "FAKE_BAILIAN_KEY",
+        "base_url": "https://dashscope.example/v1",
+        "thinking_mode": "enable_thinking",
+    }
+    routing["providers"]["deepseek"] = {
+        "key": "FAKE_DS_KEY",
+        "base_url": "https://deepseek.example/v1",
+        "thinking_mode": "thinking_type",
+    }
+    routing["workers"]["qwen-flash"] = {"kind": "chat", "provider": "bailian", "model": "qwen3.7-flash"}
+    routing["workers"]["deepseek-flash"] = {"kind": "chat", "provider": "deepseek", "model": "deepseek-flash"}
+    routing["routes"]["bulk"] = {"worker": "qwen-flash", "fallback": ["deepseek-flash"], "thinking": False}
+    routing["routes"]["write"] = {"worker": "deepseek-flash"}
+    write_yaml(root / "routing.yaml", routing)
+    monkeypatch.setenv("FAKE_BAILIAN_KEY", "k1")
+    monkeypatch.setenv("FAKE_DS_KEY", "k2")
+    (root / "requests.py").write_text('''\
+class RequestException(Exception):
+    pass
+
+class Timeout(RequestException):
+    pass
+
+class FakeResponse:
+    status_code = 200
+    def __init__(self, payload):
+        self._payload = payload
+    def json(self):
+        return self._payload
+
+def post(url, *, json, timeout, headers):
+    if json["model"] == "qwen3.7-flash":
+        assert json["enable_thinking"] is False
+        return FakeResponse({
+            "model": json["model"],
+            "choices": [{"message": {"content": "qwen-bulk"}}],
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 20,
+                "prompt_tokens_details": {"cached_tokens": 40},
+                "completion_tokens_details": {"reasoning_tokens": 0},
+            },
+        })
+    assert json["model"] == "deepseek-flash"
+    if "no-think" in json["messages"][0]["content"]:
+        assert json["thinking"] == {"type": "disabled"}
+    else:
+        assert "thinking" not in json
+    return FakeResponse({
+        "model": json["model"],
+        "choices": [{"message": {"content": "ds-ok"}}],
+        "usage": {
+            "prompt_tokens": 80,
+            "completion_tokens": 50,
+            "prompt_tokens_details": {"cached_tokens": 10},
+            "completion_tokens_details": {"reasoning_tokens": 30},
+        },
+    })
+''', encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(root), prepend=os.pathsep)
+
+    r1 = run(root, "bulk", "--text", "清洗评论", "--task", "B1", "--out", "b1.md")
+    assert r1.returncode == 0, r1.stderr
+    assert (root / "b1.md").read_text(encoding="utf-8") == "qwen-bulk"
+
+    r2 = run(root, "write", "--text", "no-think 改写", "--no-thinking", "--task", "W1", "--out", "w1.md")
+    assert r2.returncode == 0, r2.stderr
+    assert (root / "w1.md").read_text(encoding="utf-8") == "ds-ok"
+
+    r3 = run(root, "write", "--text", "正常文案", "--task", "W2", "--out", "w2.md")
+    assert r3.returncode == 0, r3.stderr
+
+    ledger = rows(root)
+    assert ledger[0]["thinking"] is False
+    assert ledger[0]["usage"] == {
+        "input_tokens": 100, "output_tokens": 20,
+        "cached_input_tokens": 40, "reasoning_tokens": 0,
+    }
+    assert ledger[1]["thinking"] is False
+    assert ledger[1]["usage"] == {
+        "input_tokens": 80, "output_tokens": 50,
+        "cached_input_tokens": 10, "reasoning_tokens": 30,
+    }
+    assert "thinking" not in ledger[2]
+
+
+def test_cross_kind_fallback_adapts_input_and_preserves_metadata(workspace, monkeypatch):
+    root, routing = workspace
+    routing["providers"]["deepseek"] = {"key": "FAKE_DS_KEY", "base_url": "https://deepseek.example/v1"}
+    routing["workers"]["deepseek-flash"] = {
+        "kind": "chat", "family": "deepseek", "provider": "deepseek", "model": "deepseek-flash",
+    }
+    routing["routes"]["digest"] = {"worker": "gemini-neon", "fallback": ["deepseek-flash"]}
+    routing["routes"]["write"] = {"worker": "deepseek-flash", "fallback": ["gemini-neon"]}
+    write_yaml(root / "routing.yaml", routing)
+    monkeypatch.setenv("FAKE_DS_KEY", "k1")
+
+    captured = root / "chat_prompts.jsonl"
+    (root / "requests.py").write_text(f'''\
+import json
+from pathlib import Path
+
+class RequestException(Exception):
+    pass
+
+class Timeout(RequestException):
+    pass
+
+class FakeResponse:
+    def __init__(self, status_code, payload, text=""):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = text
+    def json(self):
+        return self._payload
+
+def post(url, *, json: dict, timeout, headers):
+    msg = json["messages"][0]["content"]
+    with Path({str(captured)!r}).open("a", encoding="utf-8") as f:
+        f.write(__import__("json").dumps({{"content": msg}}, ensure_ascii=False) + "\\n")
+    if "FAIL_CHAT_QUOTA" in msg:
+        return FakeResponse(429, {{"error": "rate limit"}}, "rate limit")
+    return FakeResponse(200, {{
+        "model": json["model"],
+        "choices": [{{"message": {{"content": "chat-ok"}}}}],
+        "usage": {{"prompt_tokens": 10, "completion_tokens": 5}},
+    }})
+''', encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(root), prepend=os.pathsep)
+    src = root / "source.md"
+    src.write_text("SECRET_BODY_LINE_42", encoding="utf-8")
+
+    # 1. CLI → chat 兜底：chat 拿到的是文件正文，保留 --plan-only 前缀与 fallback_from
+    monkeypatch.setenv("FAKE_BEHAVIOR", '{"agy": "quota"}')
+    r1 = run(root, "digest", "--plan-only", "--text", "汇总材料", "--input", str(src), "--task", "D1", "--out", "d1.md")
+    assert r1.returncode == 0, r1.stderr
+    assert (root / "d1.md").read_text(encoding="utf-8") == "chat-ok"
+    chat_sent = read_jsonl(captured)[0]["content"]
+    assert "SECRET_BODY_LINE_42" in chat_sent
+    assert "相关文件（自己去读）" not in chat_sent
+    assert chat_sent.startswith("这一轮只读代码、写实施方案：")
+    assert rows(root)[-1]["fallback_from"] == "gemini-neon"
+    assert rows(root)[-1]["readonly"] is True
+    assert rows(root)[-1]["phase"] == "plan"
+
+    # 2. chat → CLI 兜底：CLI 拿到的是文件路径（非全文）+ 进度文件指令 + --plan-only 前缀
+    monkeypatch.setenv("FAKE_BEHAVIOR", "{}")
+    r2 = run(root, "write", "--plan-only", "--text", "FAIL_CHAT_QUOTA 写稿", "--input", str(src), "--task", "W9", "--out", "w9.md")
+    assert r2.returncode == 0, r2.stderr
+    cli_prompt = calls(root)[-1]["prompt"]
+    assert str(src.resolve()) in cli_prompt
+    assert "SECRET_BODY_LINE_42" not in cli_prompt
+    assert "这一轮只读代码、写实施方案：" in cli_prompt
+    assert "TONGCHOU_PROGRESS" in cli_prompt
+    assert rows(root)[-1]["fallback_from"] == "deepseek-flash"
+    assert rows(root)[-1]["readonly"] is True
+
+
+def test_input_prevalidation_rejects_missing_dir_and_non_utf8_for_chat(workspace, monkeypatch):
+    root, routing = workspace
+    routing["providers"]["deepseek"] = {"key": "FAKE_DS_KEY", "base_url": "https://deepseek.example/v1"}
+    routing["workers"]["deepseek-flash"] = {
+        "kind": "chat", "family": "deepseek", "provider": "deepseek", "model": "deepseek-flash",
+    }
+    routing["routes"]["digest"] = {"worker": "gemini-neon", "fallback": ["deepseek-flash"]}
+    write_yaml(root / "routing.yaml", routing)
+
+    # 先跑一笔正常交付形成待验收，验证预检失败不会误触发自动 rework 或启动 worker
+    assert run(root, "code", "--task", "T1", "--text", "ok").returncode == 0
+    before_calls = len(calls(root))
+
+    r_missing = run(root, "code", "--task", "T1", "--text", "use missing", "--input", "nope.txt")
+    assert r_missing.returncode != 0 and "找不到 --input 文件" in r_missing.stderr
+    assert len(calls(root)) == before_calls
+    assert "T1" in run(root, "pending").stdout
+
+    d = root / "adir"
+    d.mkdir()
+    r_dir = run(root, "code", "--text", "use dir", "--input", str(d))
+    assert r_dir.returncode != 0 and "不是普通文件" in r_dir.stderr
+
+    bin_file = root / "img.bin"
+    bin_file.write_bytes(b"\xff\xfe\x00\x80")
+    # 含 chat 候选（即使仅作兜底）必须预检 UTF-8 并拒绝二进制
+    r_bin_chat = run(root, "digest", "--text", "read", "--input", str(bin_file))
+    assert r_bin_chat.returncode != 0 and "无法读取 --input 文件" in r_bin_chat.stderr
+    # 纯 CLI 路由允许二进制文件
+    r_bin_cli = run(root, "code", "--text", "inspect bin", "--input", str(bin_file))
+    assert r_bin_cli.returncode == 0, r_bin_cli.stderr
+
+
+def test_batch_supports_input_and_guards_readonly_duplicates_and_pin_collapse(workspace):
+    root, routing = workspace
+    routing["routes"]["blind-deliverable"] = "gemini-neon"
+    write_yaml(root / "routing.yaml", routing)
+    (root / "p.md").write_text("prompt body", encoding="utf-8")
+    f1 = root / "m1.txt"
+    f2 = root / "m2.txt"
+    f1.write_text("mat1", encoding="utf-8")
+    f2.write_text("mat2", encoding="utf-8")
+
+    # 1. batch 支持多份 input
+    ok_manifest = write_yaml(root / "ok.yaml", [
+        {"target": "research", "prompt": "p.md", "task": "B1", "input": ["m1.txt", "m2.txt"]},
+    ])
+    res = run(root, "batch", ok_manifest)
+    assert res.returncode == 0, res.stderr
+    assert str(f1.resolve()) in calls(root)[-1]["prompt"] and str(f2.resolve()) in calls(root)[-1]["prompt"]
+
+    # 2. 非法 input 类型报错
+    for bad_input in ("m1.txt", [], [""]):
+        m = write_yaml(root / "bad_in.yaml", [{"target": "research", "prompt": "p.md", "task": "B2", "input": bad_input}])
+        assert run(root, "batch", m).returncode != 0
+
+    # 3. 重复 task 报错
+    dup = write_yaml(root / "dup.yaml", [
+        {"target": "research", "prompt": "p.md", "task": "SAME"},
+        {"target": "look", "prompt": "p.md", "task": "SAME"},
+    ])
+    r_dup = run(root, "batch", dup)
+    assert r_dup.returncode != 0 and "重复任务号" in r_dup.stderr
+
+    # 4. 固有只读路由禁止 readonly: false
+    bad_ro = write_yaml(root / "bad_ro.yaml", [
+        {"target": "blind-deliverable", "prompt": "p.md", "task": "BD1", "readonly": False},
+    ])
+    r_ro = run(root, "batch", bad_ro)
+    assert r_ro.returncode != 0 and "不允许设为 readonly: false" in r_ro.stderr
+
+    # 5. pin 把双方案对比折叠成同一执行者时报错（含 code + gemini-agent）
+    assert run(root, "pin", "sonnet").returncode == 0
+    arena = write_yaml(root / "arena.yaml", [
+        {"target": "code", "prompt": "p.md", "task": "A1", "plan_only": True},
+        {"target": "gemini-agent", "prompt": "p.md", "task": "A2", "plan_only": True},
+    ])
+    r_arena = run(root, "batch", arena)
+    assert r_arena.returncode != 0 and "折叠成了同一个执行者" in r_arena.stderr
+
+
+def test_blind_deliverable_is_readonly_and_allows_concurrent_batch(workspace):
+    root, routing = workspace
+    routing["routes"]["blind-deliverable"] = "gemini-neon"
+    write_yaml(root / "routing.yaml", routing)
+    (root / "p.md").write_text("check video", encoding="utf-8")
+
+    r = run(root, "blind-deliverable", "--task", "V1", "--text", "review video")
+    assert r.returncode == 0, r.stderr
+    assert rows(root)[-1]["readonly"] is True
+    assert "V1" not in run(root, "pending").stdout
+
+    manifest = write_yaml(root / "concurrent.yaml", [
+        {"target": "code", "prompt": "p.md", "task": "C1", "cd": "."},
+        {"target": "blind-deliverable", "prompt": "p.md", "task": "V2", "cd": "."},
+    ])
+    rb = run(root, "batch", manifest)
+    assert rb.returncode == 0, rb.stderr
+
+
+def test_verdict_author_and_stats_separate_plan_only_from_delivery(workspace):
+    root, _ = workspace
+    # Codex 完成正式交付 T3
+    assert run(root, "code", "--task", "T3", "--text", "deliver").returncode == 0
+    # Gemini 随后用同一任务号 T3 跑 plan-only
+    assert run(root, "pin", "gemini", "--task", "T3").returncode == 0
+    assert run(root, "code", "--plan-only", "--task", "T3", "--text", "explore").returncode == 0
+    assert run(root, "unpin", "--task", "T3").returncode == 0
+
+    # review --of T3 仍识别 Codex 为正式交付作者，不误认 Gemini
+    rev = run(root, "review", "--of", "T3", "--text", "qa")
+    assert rev.returncode == 0, rev.stderr
+    assert rows(root)[-1]["worker"] != "codex"
+
+    # verdict T3 pass 必须归属给 Codex（正式交付）并清空 T3 待验收
+    v = run(root, "verdict", "T3", "pass", "--note", "ok")
+    assert v.returncode == 0, v.stderr
+    assert "T3\tcode\tcodex\tpass" in v.stdout
+    assert "T3" not in run(root, "pending").stdout
+
+    # 纯 plan-only 任务 P9 的 verdict 记 phase=plan，且 stats 分开统计 code 与 code(plan)
+    assert run(root, "code", "--plan-only", "--task", "P9", "--text", "plan").returncode == 0
+    vp = run(root, "verdict", "P9", "pass", "--note", "plan ok")
+    assert vp.returncode == 0, vp.stderr
+    assert rows(root)[-1]["phase"] == "plan"
+
+    st = run(root, "stats")
+    assert st.returncode == 0, st.stderr
+    assert "code\tcodex\t1\t1\t0\t1\t0\t0\t" in st.stdout
+    assert "code(plan)\tgemini-agent\t1\t1\t0\t0\t0\t0\t" in st.stdout
+    assert "code(plan)\tcodex\t1\t1\t0\t1\t0\t0\t" in st.stdout
+
+
+def test_review_warns_when_delivery_used_cross_family_fallback(workspace, monkeypatch):
+    root, _ = workspace
+    monkeypatch.setenv("FAKE_BEHAVIOR", '{"codex": "quota"}')
+    r_code = run(root, "code", "--task", "T8", "--text", "implement")
+    assert r_code.returncode == 0, r_code.stderr
+    assert rows(root)[-1]["fallback_from"] == "codex"
+
+    monkeypatch.setenv("FAKE_BEHAVIOR", "{}")
+    r_rev = run(root, "review", "--of", "T8", "--text", "check")
+    assert r_rev.returncode == 0, r_rev.stderr
+    assert "曾跨家兜底" in r_rev.stdout and "codex → claude-headless" in r_rev.stdout

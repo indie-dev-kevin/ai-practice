@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""体检：Codex、Claude、agy、模型、密钥和路由配置。
+"""体检：Codex、agy、模型、密钥和路由配置。
 
 用法：
   doctor.py            只查配置，不花钱
@@ -98,13 +98,9 @@ def main() -> int:
         bad += 1
     print(("✅" if prof.exists() else "❌") + f" operator profile {prof}")
     bad += not prof.exists()
+    astra_prof = Path.home() / ".codex" / "astra.config.toml"
+    print(("✅" if astra_prof.exists() else "⚠️ ") + f" astra profile {astra_prof}")
 
-    claude = shutil.which("claude")
-    if claude:
-        print(f"✅ claude 命令 {claude}")
-    else:
-        print("❌ 找不到 claude 命令")
-        bad += 1
     bad += check_agy(routing["workers"])
 
     print(f"密钥文件 {common.KEYS_FILE}" + ("" if common.KEYS_FILE.exists() else "（不存在）"))
@@ -119,10 +115,12 @@ def main() -> int:
     bad += check_routes(routing, pool)
 
     if a.ping:
+        pinged_search = set()
         for wname, wk in routing["workers"].items():
             if wk["kind"] != "chat":
                 continue
-            prov = routing["providers"][wk["provider"]]
+            prov_name = wk["provider"]
+            prov = routing["providers"][prov_name]
             key = common.find_key(prov["key"])
             if not key:
                 print(f"⏭  {wname}：没有 {prov['key']}，跳过")
@@ -140,6 +138,37 @@ def main() -> int:
             except requests.RequestException as e:
                 print(f"❌ {wname}: {e}")
                 bad += 1
+
+            search_mode = prov.get("search_mode")
+            if search_mode and prov_name not in pinged_search:
+                pinged_search.add(prov_name)
+                try:
+                    if search_mode == "responses":
+                        sr = requests.post(
+                            prov["base_url"].rstrip("/") + "/responses", timeout=60,
+                            headers={"Authorization": f"Bearer {key}"},
+                            json={"model": wk["model"], "input": "联网确认现在年份，只回复 OK 和年份",
+                                  "tools": [{"type": "web_search"}]},
+                        )
+                    elif search_mode == "enable_search":
+                        body = {"model": wk["model"], "max_tokens": 50, "enable_search": True,
+                                "messages": [{"role": "user", "content": "联网确认现在年份，只回复 OK 和年份"}]}
+                        if prov.get("search_strategy"):
+                            body["search_options"] = {"search_strategy": prov["search_strategy"]}
+                        sr = requests.post(
+                            prov["base_url"].rstrip("/") + "/chat/completions", timeout=60,
+                            headers={"Authorization": f"Bearer {key}"}, json=body,
+                        )
+                    else:
+                        continue
+                    if sr.status_code < 400:
+                        print(f"✅ {wname} 联网搜索（{search_mode}）连通")
+                    else:
+                        print(f"❌ {wname} 联网搜索（{search_mode}）HTTP {sr.status_code}: {sr.text[:200]}")
+                        bad += 1
+                except requests.RequestException as e:
+                    print(f"❌ {wname} 联网搜索: {e}")
+                    bad += 1
     return 1 if bad else 0
 
 
