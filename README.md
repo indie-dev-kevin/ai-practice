@@ -59,8 +59,10 @@ This repo is a reference, not an installer. `tongchou` encodes my own setup: whi
 ### Compatibility and requirements
 
 - Dual-lead ready: **Antigravity** (`gemini-4-neon-high`, `/tongchou`) and **Codex** (`gpt-6.3-astra`, `$tongchou`), and compatible with Claude Code.
+- **Why not Claude as the default lead?** Frequent account bans. This orchestration setup does not depend on a specific vendor—the lead only needs strong comprehension and the ability to dispatch tasks.
 - Workers: at least one of [Codex CLI](https://github.com/openai/codex), Gemini via `agy`, or OpenAI-compatible pay-per-use APIs (Alibaba Bailian, Volcengine Ark, DeepSeek). Remove the ones you don't have from `routing.yaml`.
 - Python 3.10+ with `pyyaml` and `requests`. Keys for pay-per-use models go in environment variables or `~/.config/workflows/keys.env` (`chmod 600`, overridable via `TONGCHOU_KEYS_FILE`).
+- **Windows note:** Developed and verified on macOS; native Windows is not maintained. On Windows, symlinks, shell paths and the bash `shims/` wrappers (`rm` / `git`) may need adjustment—using **WSL2** is recommended.
 
 ## Free and Pro
 

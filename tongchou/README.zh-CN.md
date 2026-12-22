@@ -36,7 +36,7 @@
 | `codex-operator.example.toml` | 无人值守运行的 Codex 配置示例 |
 | `templates/`、`tests/` | 目标、计划、进度、任务书模板；测试 |
 
-要 Python 3.10+、`pyyaml` 和 `requests`，以及至少一个执行者：[Codex CLI](https://github.com/openai/codex)、通过 `agy` 用 Gemini，或国内按量 API（阿里百炼、火山方舟、DeepSeek）。
+要 Python 3.10+、`pyyaml` 和 `requests`，以及至少一个执行者：[Codex CLI](https://github.com/openai/codex)、通过 `agy` 用 Gemini，或国内按量 API（阿里百炼、火山方舟、DeepSeek）。主控默认不用 Claude 是因为太容易被封号，统筹模式只需要一个理解力强、能派活的模型即可。脚本在 macOS 下验证、暂不做原生 Windows 适配，Windows 用户建议使用 WSL2（软链接、路径与 `shims/` 的 bash 脚本可能需要自行适配）。
 
 ## 免费版和 Pro
 

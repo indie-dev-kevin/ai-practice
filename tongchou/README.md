@@ -37,7 +37,7 @@ One round: the lead checks its model, writes a goal card and plan (`.tongchou/` 
 | `codex-operator.example.toml` | Example Codex profile for unattended runs |
 | `templates/`, `tests/` | Goal, plan, progress and task templates; tests |
 
-Needs Python 3.10+ with `pyyaml` and `requests`, and at least one worker: [Codex CLI](https://github.com/openai/codex), Gemini via `agy`, or OpenAI-compatible domestic APIs (Alibaba Bailian, Volcengine Ark, DeepSeek).
+Needs Python 3.10+ with `pyyaml` and `requests`, and at least one worker: [Codex CLI](https://github.com/openai/codex), Gemini via `agy`, or OpenAI-compatible domestic APIs (Alibaba Bailian, Volcengine Ark, DeepSeek). Claude is not used as the default lead due to strict account bans—any strong model that understands context and can dispatch tasks works. Scripts are verified on macOS without native Windows support; on Windows, WSL2 is recommended (symlinks, paths and bash `shims/` wrappers may otherwise need adjustment).
 
 ## Free and Pro
 

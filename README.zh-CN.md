@@ -57,8 +57,10 @@
 ### 兼容性和依赖
 
 - 双主控兼容：**Antigravity**（`gemini-4-neon-high`，`/tongchou`）和 **Codex**（`gpt-6.3-astra`，`$tongchou`），同样兼容 Claude Code。
+- **为什么主控不用 Claude？** 因为账号风控太严、太容易被封号。这套统筹方式不绑定特定厂商，主控只需要一个理解力强、能派活的模型即可。
 - 执行者：[Codex CLI](https://github.com/openai/codex)、通过 `agy` 调用的 Gemini、以及国内按量 API（阿里百炼、火山方舟、DeepSeek），至少配一个。没有的从 `routing.yaml` 里删掉。
 - Python 3.10+，装 `pyyaml` 和 `requests`。按量付费模型的密钥放环境变量或 `~/.config/workflows/keys.env`（`chmod 600`，可用 `TONGCHOU_KEYS_FILE` 指定路径）。
+- **Windows 电脑提示**：本套脚本在 macOS 下开发验证，暂不做原生 Windows 适配。Windows 上可能遇到软链接、路径写法及 `shims/` 里 bash 回收站包装脚本的差异，建议直接放在 **WSL2** 里运行或自行适配。
 
 ## 免费版和 Pro
 
